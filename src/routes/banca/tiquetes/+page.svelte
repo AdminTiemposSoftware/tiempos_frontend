@@ -2,6 +2,7 @@
 	import { acts } from '@tadashi/svelte-notification';
 	import { auth } from '$lib/stores/auth';
 	import { getBancaFilterData } from '$lib/stores/bancaFilterCache';
+	import SelectModal from '$lib/components/SelectModal.svelte';
 	import TicketResultsTable from '$lib/components/tiquetes/TicketResultsTable.svelte';
 
 	type Ticket = {
@@ -35,8 +36,7 @@
 	let { data } = $props();
 	let branchNames = $state<{ value: number; label: string }[]>([]);
 	let drawScheduleNames = $state<{ value: number; label: string }[]>([]);
-	let from = $state('');
-	let to = $state('');
+	let date = $state('');
 	let selectedBranches = $state<number[]>([]);
 	let selectedDrawSchedules = $state<number[]>([]);
 	let tickets = $state<Ticket[]>([]);
@@ -90,8 +90,7 @@
 		if (!hasLoadedDefaults && branchNames.length > 0 && drawScheduleNames.length > 0) {
 			hasLoadedDefaults = true;
 			const currentDate = today();
-			from = currentDate;
-			to = currentDate;
+			date = currentDate;
 			selectedBranches = branchNames.map((branch) => branch.value);
 			selectedDrawSchedules = drawScheduleNames.map((schedule) => schedule.value);
 			void fetchTickets();
@@ -109,8 +108,8 @@
 		databaseTicket = null;
 		databaseTicketNumbers = [];
 		databaseSearchError = '';
-		if (!from || !to || selectedBranches.length === 0 || selectedDrawSchedules.length === 0) {
-			errorMessage = 'Seleccione un rango de fechas, puestos y sorteos.';
+		if (!date || selectedBranches.length === 0 || selectedDrawSchedules.length === 0) {
+			errorMessage = 'Seleccione una fecha, puestos y sorteos.';
 			acts.add({
 				message: errorMessage,
 				mode: 'error',
@@ -122,8 +121,7 @@
 		isLoading = true;
 		try {
 			const params = new URLSearchParams({
-				date_from: from,
-				date_to: to,
+				date,
 				branches: selectedBranches.join(','),
 				draw_schedules: selectedDrawSchedules.join(',')
 			});
@@ -187,6 +185,35 @@
 
 {#if $auth.user?.role === 'banking'}
 	<section class="tickets-page">
+		<form
+			class="filters"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void fetchTickets();
+			}}
+		>
+			<div class="field">
+				<label for="tickets-date">Fecha</label>
+				<input id="tickets-date" type="date" bind:value={date} required />
+			</div>
+			<div class="field selection-field">
+				<label for="tickets-branch">Puesto</label>
+				<SelectModal
+					options={branchNames}
+					bind:selected={selectedBranches}
+					placeholder="Seleccione un puesto"
+				/>
+			</div>
+			<div class="field selection-field">
+				<label for="tickets-schedule">Sorteo</label>
+				<SelectModal
+					options={drawScheduleNames}
+					bind:selected={selectedDrawSchedules}
+					placeholder="Seleccione un sorteo"
+				/>
+			</div>
+			<button type="submit">Aplicar filtros</button>
+		</form>
 		<div class="ticket-search">
 			<input
 				id="ticket-serial-search"
@@ -229,7 +256,7 @@
 
 <style>
 	.tickets-page {
-		display: none;
+		display: flex;
 		align-items: stretch;
 		justify-content: flex-start;
 		flex-direction: column;
@@ -238,6 +265,51 @@
 		padding:1rem;
 		border: 1px solid var(--color-border);
 		background: var(--color-box-background);
+	}
+
+	.filters {
+		display: grid;
+		grid-template-columns: minmax(8rem, 0.65fr) minmax(14rem, 1.5fr) minmax(14rem, 1.5fr) auto;
+		align-items: end;
+		gap: 1rem;
+		padding: 1rem;
+		border: 1px solid var(--color-border);
+	}
+
+	.field {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.field label {
+		color: var(--color-text);
+		font-size: 0.95rem;
+	}
+
+	.field input {
+		box-sizing: border-box;
+		width: 100%;
+		min-height: 2.2rem;
+		padding: 0.3rem 0.5rem;
+	}
+
+	.selection-field :global(.multi-select) {
+		width: 100%;
+		max-width: none;
+		box-sizing: border-box;
+		min-height: 2.2rem;
+	}
+
+	.selection-field :global(.trigger) {
+		min-height: 2.2rem;
+	}
+
+	.filters > button {
+		min-height: 2.2rem;
+		padding: 0.3rem 0.75rem;
+		white-space: nowrap;
 	}
 
 	.ticket-search {
@@ -293,7 +365,28 @@
 		}
 	}
 
+	@media (max-width: 1050px) {
+		.filters {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.filters > button {
+			grid-column: 1 / -1;
+			justify-self: start;
+		}
+	}
+
 	@media (max-width: 640px) {
+		.filters {
+			grid-template-columns: 1fr;
+			gap: 0.75rem;
+			padding: 0.75rem;
+		}
+
+		.filters > button {
+			width: 100%;
+		}
+
 		.tickets-page {
 			padding-right: 0;
 			padding-left: 0;
