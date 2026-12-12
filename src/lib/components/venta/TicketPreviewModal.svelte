@@ -21,23 +21,27 @@
     const previewAmountNames = $derived(winnerTicket?.amountNames ?? amountNames);
     const previewSerial = $derived(winnerTicket?.serial ?? createdTicket?.ticket_serial ?? '');
     const previewDetails = $derived(winnerTicket?.details ?? details);
+    const winnerEntries = $derived(
+        Array.isArray(winnerTicket?.entries) ? winnerTicket.entries : []
+    );
 
     const receipt = $derived.by<Receipt>(() => {
-        const soldEntries = [
-            ...Object.entries(previewSold).map(([number, amount]) => ({
+        const detailedEntries = entries.length > 0 ? entries : winnerEntries;
+        const soldEntries = detailedEntries.length > 0
+            ? detailedEntries
+            : Object.entries(previewSold).map(([number, amount]) => ({
                 number,
                 amount: Number(amount) || 0,
                 amount_name: previewAmountNames[number] ?? null
-            })),
-            ...entries
-        ];
+            }));
 
-        const numbers = soldEntries
+        const numbers = [...soldEntries]
             .sort((left, right) => Number(left.number) - Number(right.number))
-            .map(({ number, amount, amount_name }) => ({
+            .map(({ number, amount, amount_name, is_reventado }) => ({
                 number: String(number).padStart(2, '0'),
                 amount,
-                amount_name
+                amount_name,
+                is_reventado
             }));
 
         const total = numbers.reduce((sum, item) => sum + item.amount, 0);

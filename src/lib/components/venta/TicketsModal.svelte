@@ -41,7 +41,12 @@
     let selectedTicket = $state<Ticket | null>(null);
     let soldNumbersForSelectedTicket = $state<Record<string, number>>({});
     let selectedAmountNamesForTicket = $state<Record<string, string | null>>({});
-    let soldEntriesForSelectedTicket = $state<Array<{ number: string; amount: number; amount_name: string | null }>>([]);
+    let soldEntriesForSelectedTicket = $state<Array<{
+        number: string;
+        amount: number;
+        amount_name: string | null;
+        is_reventado?: boolean;
+    }>>([]);
     let selectedRowIndex = $state(0);
     let rowRefs: Array<HTMLTableRowElement | null> = [];
     const utcMinus6Date = new Date(Date.now() - 6 * 60 * 60 * 1000);

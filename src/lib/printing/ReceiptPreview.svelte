@@ -1,14 +1,7 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
-    import type { Receipt } from './types';
 
-    let { groupedItems, receipt, details, qrData = $bindable(), onReady = undefined } = $props<{
-        groupedItems: boolean;
-        receipt: Receipt;
-        details?: string;
-        qrData: string;
-        onReady?: () => void;
-    }>();
+    let { receipt, details, qrData = $bindable(), onReady = undefined } = $props();
     let QrCode = $state<any>(null);
 
     onMount(async () => {
@@ -26,17 +19,33 @@
     });
 
     const lines = $derived.by(() => {
-        const sourceItems = receipt.numbers ?? [];
+        const sourceItems = [...(receipt.numbers ?? [])].sort((left, right) => {
+            const numberDifference = Number(left.number) - Number(right.number);
+            if (numberDifference !== 0) return numberDifference;
+            const leftIsReventado = left.is_reventado === true || Number(left.is_reventado) === 1;
+            const rightIsReventado = right.is_reventado === true || Number(right.is_reventado) === 1;
+            return Number(leftIsReventado) - Number(rightIsReventado);
+        });
+        const numbersWithReventado = new Set(
+            sourceItems
+                .filter((item) => item.is_reventado === true || Number(item.is_reventado) === 1)
+                .map((item) => String(item.number))
+        );
         const groups = new Map<string, {
             numbers: string[];
             amount: string | number;
             amount_name?: string | null;
+            is_reventado: boolean;
         }>();
 
         for (const [index, item] of sourceItems.entries()) {
+            const isReventado = item.is_reventado === true || Number(item.is_reventado) === 1;
+            const hasReventado = numbersWithReventado.has(String(item.number));
             const key = item.amount_name
                 ? `named:${index}`
-                : `unnamed:${item.amount}`;
+                : hasReventado
+                    ? `paired:${index}`
+                    : `${isReventado ? 'reventado' : 'normal'}:${item.amount}`;
             const current = groups.get(key);
 
             if (current) {
@@ -48,6 +57,7 @@
                 numbers: [String(item.number)],
                 amount: item.amount,
                 amount_name: item.amount_name,
+                is_reventado: isReventado,
             });
         }
 
@@ -102,6 +112,7 @@
                     {#if i > 0}<br>{/if}
                     {numbers.join(' x ')}
                 {/each}
+                {#if item.is_reventado}<span> (Reventado)</span>{/if}
             </span>
         </div>
     {/each}
@@ -160,14 +171,6 @@
     align-items: top;
     justify-content: space-between;
     gap: 5px;
-}
-
-.line.header {
-    justify-content: start;
-}
-.header span:first-child {
-    width: 4.5rem;
-    margin-right: 0.5rem;
 }
 
 .space {
