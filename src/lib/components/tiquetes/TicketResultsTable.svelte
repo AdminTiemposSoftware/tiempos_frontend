@@ -65,19 +65,16 @@
 
 	function handleView(ticket: Ticket) {
 		const numbers = ticket === databaseTicket ? databaseTicketNumbers : ticketNumbers;
+		const matchingNumbers = numbers.filter((item) =>
+			item.ticket_header_serial === ticket.serial
+			&& item.number != null
+			&& Number.isFinite(Number(item.number))
+		);
 		const numbersSold: Record<number, number> = {};
 		const amountNames: Record<number, string | null> = {};
 
-		for (const item of numbers) {
-			if (item.ticket_header_serial !== ticket.serial || item.number == null) {
-				continue;
-			}
-
+		for (const item of matchingNumbers) {
 			const number = Number(item.number);
-			if (!Number.isFinite(number)) {
-				continue;
-			}
-
 			numbersSold[number] = (numbersSold[number] ?? 0) + (Number(item.amount) || 0);
 			amountNames[number] = item.amount_name ?? null;
 		}
@@ -91,7 +88,13 @@
 			time: ticket.time ?? '',
 			username: ticket.username ?? '',
 			numbersSold,
-			amountNames
+			amountNames,
+			entries: matchingNumbers.map((item) => ({
+				number: String(item.number),
+				amount: Number(item.amount) || 0,
+				amount_name: item.amount_name ?? null,
+				is_reventado: item.is_reventado
+			}))
 		};
 		showTicketPreviewModal = true;
 	}

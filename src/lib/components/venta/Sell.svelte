@@ -1,4 +1,43 @@
 <script lang="ts">
+    import { onMount } from 'svelte';
+    import { acts } from '@tadashi/svelte-notification';
+    import { auth } from '../../stores/auth';
+    import { sellingMatrix, total, prohibitedNumbers } from '../../stores/UpdateSellMatrix';
+    import { formatAmount } from '../../printing/printing';
+    import ConfirmModalWithInput from '../ConfirmModalWithInput.svelte';
+    import JalarTicketModal from './JalarTicketModal.svelte';
+    import QrModal from './QrModal.svelte';
+    import Reventado from './Reventado.svelte';
+    import SaleActions from './SaleActions.svelte';
+    import SaleForm from './SaleForm.svelte';
+    import TicketActions from './TicketActions.svelte';
+    import TicketPreviewModal from './TicketPreviewModal.svelte';
+    import TicketTable from './TicketTable.svelte';
+    import TicketsModal from './TicketsModal.svelte';
+
+    type TicketDetail = {
+        number: string;
+        amount: number;
+        amount_name: string | null;
+        is_reventado: number;
+        is_megareventado: number;
+        reventadoForId?: number;
+        id: number;
+    };
+
+    type SoldOrderEntry =
+        | { type: 'number'; id: number }
+        | { type: 'named'; id: number };
+
+    type TicketRowEntry = {
+        type: 'number' | 'named';
+        number: string;
+        price: number;
+        reventadoAmount: number;
+        amount_name: string | null;
+        ids: number[];
+    };
+
     let {
         getTickets,
         getSoldNumbersForTicket,
@@ -7,333 +46,196 @@
         selectedBet,
         selectedDate,
         isPrintConfirmationOpen = $bindable(false),
-        amountNameItems = [],
+        amountNameItems = []
     } = $props();
 
-    type SoldEntry = { number: string; amount: number; amount_name: string | null; id: number };
-    type UnnamedSoldEntry = {
-        number: string;
-        amount: number;
-        id: number;
-        is_reventado: number;
-        is_megareventado: number;
-    };
-    type SoldOrderEntry = { type: 'number'; id: number } | { type: 'named'; id: number };
-    let sold= $state<Record<string, number>>({});
-    let unnamedSoldEntries = $state<UnnamedSoldEntry[]>([]);
-    let namedSoldEntries = $state<SoldEntry[]>([]);
+    let sold = $state<Record<string, number>>({});
+    let unnamedSoldEntries = $state<TicketDetail[]>([]);
+    let namedSoldEntries = $state<TicketDetail[]>([]);
     let soldOrder = $state<SoldOrderEntry[]>([]);
     let nextEntryId = 0;
-    let soldAmountNames = $state<Record<string, string | null>>({});
-    let priceInput: HTMLInputElement;
-    let randomCountInput: HTMLInputElement;
     let priceValue = $state('');
+    let numberValue = $state('');
+    let reventadoAmountValue = $state('');
+    let showReventadoAmount = $state(false);
     let selectedAmountName = $state<string | null>(null);
-    let showTicketsModal = $state(false);
-    let tickets = $state([]);
-    let numberInput: HTMLInputElement;
+    let isMegareventado = $state(false);
     let randomCount = $state(1);
+    let priceInput = $state<HTMLInputElement>();
+    let numberInput = $state<HTMLInputElement>();
+    let randomCountInput = $state<HTMLInputElement>();
+
+    let showTicketsModal = $state(false);
+    let showJalarModal = $state(false);
+    let showQrModal = $state(false);
+    let showTicketPreviewModal = $state(false);
+    let showConfirmModal = $state(false);
     let isSubmitting = $state(false);
     let selectedRowIndex = $state(0);
-    let rowRefs: Array<HTMLTableRowElement | null> = [];
-    let showTicketPreviewModal = $state(false);
+    let tickets = $state<any[]>([]);
+    let details = $state('');
+    let detailsSnapshot = $state('');
+    let soldSnapshot = $state<Record<string, number>>({});
+    let namedSoldEntriesSnapshot = $state<TicketDetail[]>([]);
+    let ticketEntriesSnapshot = $state<TicketDetail[]>([]);
+    let soldAmountNamesSnapshot = $state<Record<string, string | null>>({});
+    let createdTicket = $state<any>(null);
     let ticketPreviewBet = $state<any>(null);
     let ticketPreviewDate = $state('');
-    let details = $state('');
 
-    function snapshotBetForPreview(bet: any) {
-        if (!bet) return null;
-
-        return {
-            ...bet,
-            positions: Array.isArray(bet.positions)
-                ? bet.positions.map((position: any) => ({ ...position }))
-                : []
-        };
-    }
-
-    let detailsSnapshot = $state('');
-    let soldSnapshot: Record<string, number> = $state({});
-    let unnamedSoldEntriesSnapshot = $state<UnnamedSoldEntry[]>([]);
-    let namedSoldEntriesSnapshot = $state<SoldEntry[]>([]);
-    let soldAmountNamesSnapshot: Record<string, string | null> = $state({});
-    let showConfirmModal = $state(false);
-    let createdTicket: { ticket_serial: string; ticket_amount: number; printed_at: string; ticket_number: string } | null = $state(null);
-    let formElement: HTMLFormElement;
-    let soldAmount = $derived.by(() => Object.values(sold).reduce((sum, item) => sum + item, 0)
-        + namedSoldEntries.reduce((sum, item) => sum + item.amount, 0));
-    let displayedSoldEntries = $derived.by(() => [...soldOrder].reverse().flatMap((entry) => {
-        if (entry.type === 'number') {
-            const unnamedEntry = unnamedSoldEntries.find((item) => item.id === entry.id);
-            return unnamedEntry
-                ? [{ type: 'number' as const, number: unnamedEntry.number, price: unnamedEntry.amount, amount_name: null, id: unnamedEntry.id }]
-                : [];
-        }
-
-        const namedEntry = namedSoldEntries.find((item) => item.id === entry.id);
-        return namedEntry
-            ? [{ type: 'named' as const, number: namedEntry.number, price: namedEntry.amount, amount_name: namedEntry.amount_name, id: namedEntry.id }]
-            : [];
-    }));
-    let showJalarModal = $state(false);
     const utcMinus6Date = new Date(Date.now() - 6 * 60 * 60 * 1000);
-	const today = utcMinus6Date.toISOString().split('T')[0];
+    const today = utcMinus6Date.toISOString().split('T')[0];
 
-    import { onMount } from 'svelte';
-    import { TrashBinSolid, CubeSolid, QuestionCircleSolid, PrinterSolid, EyeSolid, ReceiptSolid, CameraPhotoSolid } from "flowbite-svelte-icons";
-    import { sellingMatrix } from '../../stores/UpdateSellMatrix';
-    import { total } from '../../stores/UpdateSellMatrix';
-    import TicketsModal from './TicketsModal.svelte';
-    import { prohibitedNumbers } from "../../stores/UpdateSellMatrix";
-    import { acts } from '@tadashi/svelte-notification';
-    import { auth } from '../../stores/auth';
-    import TicketPreviewModal from './TicketPreviewModal.svelte';
-    import ConfirmModalWithInput from '../ConfirmModalWithInput.svelte';
-    import JalarTicketModal from './JalarTicketModal.svelte';
-    import { formatAmount } from '../../printing/printing';
+    const soldAmount = $derived(
+        Object.values(sold).reduce((sum, amount) => sum + amount, 0)
+        + namedSoldEntries.reduce((sum, entry) => sum + entry.amount, 0)
+    );
 
-    onMount(() => {
-        priceInput?.focus();
+    const displayedSoldEntries = $derived.by(() => {
+        const rows: TicketRowEntry[] = [];
+        for (const order of soldOrder) {
+            const sourceEntries = order.type === 'number' ? unnamedSoldEntries : namedSoldEntries;
+            const entry = sourceEntries.find((item) => item.id === order.id);
+            if (!entry || entry.reventadoForId !== undefined) continue;
+
+            const reventadoEntry = sourceEntries.find((item) => item.reventadoForId === entry.id);
+            rows.push({
+                type: order.type,
+                number: entry.number,
+                price: entry.is_reventado ? 0 : entry.amount,
+                reventadoAmount: reventadoEntry?.amount ?? (entry.is_reventado ? entry.amount : 0),
+                amount_name: entry.amount_name,
+                ids: [entry.id, ...(reventadoEntry ? [reventadoEntry.id] : [])]
+            });
+        }
+        return rows.reverse();
     });
 
-    function formatThousands(value: string) {
-        const digitsOnly = value.replace(/\D/g, '');
-        if (!digitsOnly) {
-            return '';
-        }
-        return digitsOnly.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    }
-
-    function handlePriceInput(event: Event) {
-        const target = event.target as HTMLInputElement;
-        priceValue = formatThousands(target.value);
-        selectedAmountName = null;
-    }
-
-    function handleNumberInput(event: Event) {
-        const target = event.target as HTMLInputElement;
-        const raw = target.value.replace(/[^0-9+*\-]/g, '');
-        let result = '';
-        let digitCount = 0;
-        let lastWasOperator = true;
-        for (const char of raw) {
-            if (char >= '0' && char <= '9') {
-                if (digitCount < 2) {
-                    result += char;
-                    digitCount += 1;
-                    lastWasOperator = false;
-                }
-                continue;
-            }
-            if (char === '+' || char === '-' || char === '*') {
-                if (!lastWasOperator && digitCount > 0) {
-                    result += char;
-                    digitCount = 0;
-                    lastWasOperator = true;
-                    continue;
-                }
-                if (lastWasOperator && result.length === 0 && char === '*') {
-                    result = '*';
-                    continue;
-                }
-                if (lastWasOperator && result.length > 0) {
-                    result = result.slice(0, -1) + char;
-                }
-            }
-        }
-        if (target.value !== result) {
-            target.value = result;
-        }
-    }
+    onMount(() => priceInput?.focus());
 
     function updateSalesData(numbers: string[], price: number, amountName: string | null = null) {
-        if (amountName) {
-            namedSoldEntries = [...namedSoldEntries, ...numbers.map((number) => ({
-                number,
-                amount: price,
-                amount_name: amountName,
-                id: nextEntryId++
-            }))];
-            soldOrder = [
-                ...soldOrder,
-                ...namedSoldEntries.slice(-numbers.length).map((entry) => ({ type: 'named' as const, id: entry.id }))
-            ];
-            formElement.reset();
-            priceInput?.focus();
-            priceValue = '';
-            selectedAmountName = null;
+        if (!Number.isFinite(price) || price <= 0 || numbers.length === 0) return;
+
+        const reventadoAmount = Number.parseInt(reventadoAmountValue.replace(/\./g, ''), 10);
+        if (
+            Boolean(selectedBet?.draw_is_reventado)
+            && Number.isFinite(reventadoAmount)
+            && reventadoAmount > 0
+            && reventadoAmount >= price
+        ) {
+            acts.add({
+                message: 'Reventado debe ser menor que el monto.',
+                mode: 'warning',
+                lifetime: 3
+            });
             return;
         }
-        const newSelled = { ...sold };
-        numbers.forEach((num) => {
-            const unnamedEntry = {
-                number: num,
-                amount: price,
-                id: nextEntryId++,
-                is_reventado: 0,
-                is_megareventado: 0
-            };
-            unnamedSoldEntries = [...unnamedSoldEntries, unnamedEntry];
-            soldOrder = [...soldOrder, { type: 'number', id: unnamedEntry.id }];
-            newSelled[num] = (newSelled[num] ?? 0) + price;
-        });
-        sold = newSelled;
-        selectedAmountName = null;
-        formElement.reset();
-        priceInput?.focus();
+        const applyReventado = Boolean(selectedBet?.draw_is_reventado)
+            && Number.isFinite(reventadoAmount)
+            && reventadoAmount > 0;
+
+        if (amountName) {
+            const newEntries = numbers.flatMap((number): TicketDetail[] => {
+                const normalizedNumber = number.padStart(2, '0');
+                const normalEntryId = nextEntryId++;
+                const entries: TicketDetail[] = [{
+                    number: normalizedNumber,
+                    amount: price,
+                    amount_name: amountName,
+                    is_reventado: 0,
+                    is_megareventado: 0,
+                    id: normalEntryId
+                }];
+                if (applyReventado) {
+                    entries.push({
+                        number: normalizedNumber,
+                        amount: reventadoAmount,
+                        amount_name: amountName,
+                        is_reventado: 1,
+                        is_megareventado: 0,
+                        reventadoForId: normalEntryId,
+                        id: nextEntryId++
+                    });
+                }
+                return entries;
+            });
+            namedSoldEntries = [...namedSoldEntries, ...newEntries];
+            soldOrder = [
+                ...soldOrder,
+                ...newEntries.map((entry) => ({ type: 'named' as const, id: entry.id }))
+            ];
+        } else {
+            const newEntries = numbers.flatMap((number): TicketDetail[] => {
+                const normalizedNumber = number.padStart(2, '0');
+                const normalEntryId = nextEntryId++;
+                const entries: TicketDetail[] = [{
+                    number: normalizedNumber,
+                    amount: price,
+                    amount_name: null,
+                    is_reventado: 0,
+                    is_megareventado: Number(isMegareventado),
+                    id: normalEntryId
+                }];
+                if (applyReventado) {
+                    entries.push({
+                        number: normalizedNumber,
+                        amount: reventadoAmount,
+                        amount_name: null,
+                        is_reventado: 1,
+                        is_megareventado: 0,
+                        reventadoForId: normalEntryId,
+                        id: nextEntryId++
+                    });
+                }
+                return entries;
+            });
+            const nextSold = { ...sold };
+            for (const entry of newEntries) {
+                nextSold[entry.number] = (nextSold[entry.number] ?? 0) + entry.amount;
+            }
+            sold = nextSold;
+            unnamedSoldEntries = [...unnamedSoldEntries, ...newEntries];
+            soldOrder = [
+                ...soldOrder,
+                ...newEntries.map((entry) => ({ type: 'number' as const, id: entry.id }))
+            ];
+        }
+
         priceValue = '';
+        numberValue = '';
+        reventadoAmountValue = '';
+        showReventadoAmount = false;
+        selectedAmountName = null;
+        isMegareventado = false;
+        priceInput?.focus();
     }
 
-    function buildNumbersPayload(entries: UnnamedSoldEntry[], namedEntries: SoldEntry[]) {
-        const unnamedByGroup = new Map<string, {
+    function buildNumbersPayload(entries: TicketDetail[]) {
+        const grouped = new Map<string, {
             number: number;
             amount: number;
             is_reventado: number;
             is_megareventado: number;
+            amount_name: string | null;
         }>();
+
         for (const entry of entries) {
-            const number = parseInt(entry.number, 10);
-            const key = `${number}:${entry.is_reventado}:${entry.is_megareventado}`;
-            const current = unnamedByGroup.get(key);
+            const number = Number.parseInt(entry.number, 10);
+            const key = `${number}:${entry.is_reventado}:${entry.is_megareventado}:${entry.amount_name ?? ''}`;
+            const current = grouped.get(key);
             if (current) {
                 current.amount += entry.amount;
             } else {
-                unnamedByGroup.set(key, {
+                grouped.set(key, {
                     number,
                     amount: entry.amount,
                     is_reventado: entry.is_reventado,
-                    is_megareventado: entry.is_megareventado
+                    is_megareventado: entry.is_megareventado,
+                    amount_name: entry.amount_name
                 });
             }
         }
-        const unnamed = Array.from(unnamedByGroup.values()).map((entry) => ({
-            ...entry,
-            amount_name: null
-        }));
-        return [
-            ...unnamed,
-            ...namedEntries.map((entry) => ({
-                number: parseInt(entry.number, 10),
-                amount: entry.amount,
-                is_reventado: 0,
-                is_megareventado: 0,
-                amount_name: entry.amount_name
-            }))
-        ];
-    }
-
-    function expandNumberExpression(numberInput: string): string[] {
-        const parts = numberInput.split('+').map((part) => part.trim()).filter(Boolean);
-        const expandedNumbers: string[] = [];
-        const addIfValid = (value: number) => {
-            if (Number.isInteger(value) && value >= 0 && value <= 99) {
-                expandedNumbers.push(String(value));
-            }
-        };
-
-        parts.forEach((part) => {
-            if (part.includes('*')) {
-                const cleaned = part.replace('*', '').trim();
-                const base = parseInt(cleaned, 10);
-                if (Number.isNaN(base)) {
-                    return;
-                }
-
-                if (part.startsWith('*') && !part.endsWith('*')) {
-                    if (base < 10) {
-                        for (let i = 0; i < 10; i++) {
-                            addIfValid(i * 10 + base);
-                        }
-                    } else {
-                        addIfValid(base);
-                    }
-                    return;
-                }
-
-                const baseNum = base * 10;
-                for (let i = 0; i < 10; i++) {
-                    addIfValid(baseNum + i);
-                }
-                return;
-            }
-
-            if (part.includes('-')) {
-                const [startRaw, endRaw] = part.split('-').map((value) => value.trim());
-                const start = parseInt(startRaw, 10);
-                const end = parseInt(endRaw, 10);
-                if (Number.isNaN(start) || Number.isNaN(end)) {
-                    return;
-                }
-
-                const from = Math.min(start, end);
-                const to = Math.max(start, end);
-                for (let value = from; value <= to; value++) {
-                    addIfValid(value);
-                }
-                return;
-            }
-
-            addIfValid(parseInt(part, 10));
-        });
-
-        return expandedNumbers;
-    }
-
-    function hasProhibitedNumbers(soldSnapshot: Record<string, number>) {
-        const prohibitedInSold = $prohibitedNumbers.filter( (p) =>
-            soldSnapshot[p.number] !== undefined && p.can_sell_after_amount === false
-        );
-        if (prohibitedInSold.length === 0) return false;
-
-        const matching = Object.fromEntries(Object.entries($sellingMatrix).filter(([key]) => prohibitedInSold.some((p) => p.number === Number(key))));
-
-        // Equivalent to first IF EXISTS
-        const exceededNumbersByAmount = prohibitedInSold.filter((p) => {
-            if (!p.by_amount) return false;
-
-            const currentAmount = matching[p.number];
-            return currentAmount >= p.amount;
-        });
-
-        let message = '';
-
-        if (exceededNumbersByAmount.length > 0) {
-            if (exceededNumbersByAmount.length === 1)
-                message = `El número ${exceededNumbersByAmount[0].number} excede el monto permitido.`;
-            else
-                message = `Los números ${exceededNumbersByAmount.map((x) => x.number).join(', ')} exceden el monto permitido.`;
-
-            acts.add({
-                message: message,
-                mode: 'error',
-                lifetime: 3
-            });
-            return true;
-        }
-
-        // Equivalent to second IF EXISTS
-        const percentageLimit = $total * ($auth.user?.prohibitedPercentage? $auth.user.prohibitedPercentage / 100 : 100);
-        const exceedsNumbersByPercentage = prohibitedInSold.filter((p) => {
-            if (!p.by_percentage) return false;
-
-            const currentAmount = matching[p.number];
-            return currentAmount >= percentageLimit && currentAmount >= p.starter;
-        });
-
-        if (exceedsNumbersByPercentage.length > 0) {
-            if (exceedsNumbersByPercentage.length === 1)
-                message = `El número ${exceedsNumbersByPercentage[0].number} excede lo que tienes permitido vender.`;
-            else
-                message = `Los números ${exceedsNumbersByPercentage.map((x) => x.number).join(', ')} exceden lo que tienes permitido vender.`;
-
-            acts.add({
-                message: message,
-                mode: 'error',
-                lifetime: 3
-            });
-            return true;
-        }
-        return false;
+        return [...grouped.values()];
     }
 
     function currentAmountsByNumber() {
@@ -344,120 +246,168 @@
         return amounts;
     }
 
-    function canSellSelectedNumbers(drawScheduleId : number ) {
-        if (!drawScheduleId){
+    function hasProhibitedNumbers(amounts: Record<string, number>) {
+        const prohibitedInSold = $prohibitedNumbers.filter((item) =>
+            amounts[item.number] !== undefined && item.can_sell_after_amount === false
+        );
+        if (prohibitedInSold.length === 0) return false;
+
+        const currentMatrix = Object.fromEntries(
+            Object.entries($sellingMatrix).filter(([number]) =>
+                prohibitedInSold.some((item) => item.number === Number(number))
+            )
+        );
+        const exceededByAmount = prohibitedInSold.filter((item) =>
+            item.by_amount && Number(currentMatrix[item.number] ?? 0) >= item.amount
+        );
+
+        if (exceededByAmount.length > 0) {
             acts.add({
-                message: 'No se ha seleccionado un sorteo.',
+                message: exceededByAmount.length === 1
+                    ? `El número ${exceededByAmount[0].number} excede el monto permitido.`
+                    : `Los números ${exceededByAmount.map((item) => item.number).join(', ')} exceden el monto permitido.`,
                 mode: 'error',
                 lifetime: 3
             });
+            return true;
+        }
+
+        const percentageLimit = $total * ($auth.user?.prohibitedPercentage
+            ? $auth.user.prohibitedPercentage / 100
+            : 100);
+        const exceededByPercentage = prohibitedInSold.filter((item) =>
+            item.by_percentage
+            && Number(currentMatrix[item.number] ?? 0) >= percentageLimit
+            && Number(currentMatrix[item.number] ?? 0) >= item.starter
+        );
+        if (exceededByPercentage.length > 0) {
+            acts.add({
+                message: exceededByPercentage.length === 1
+                    ? `El número ${exceededByPercentage[0].number} excede lo que tienes permitido vender.`
+                    : `Los números ${exceededByPercentage.map((item) => item.number).join(', ')} exceden lo que tienes permitido vender.`,
+                mode: 'error',
+                lifetime: 3
+            });
+            return true;
+        }
+        return false;
+    }
+
+    function canSellSelectedNumbers(drawScheduleId: number) {
+        if (!drawScheduleId) {
+            acts.add({ message: 'No se ha seleccionado un sorteo.', mode: 'error', lifetime: 3 });
             return false;
         }
-        if (Object.keys(sold).length === 0 && namedSoldEntries.length === 0){
-            acts.add({
-                message: 'No hay números seleccionados.',
-                mode: 'error',
-                lifetime: 3
-            });
+        if (Object.keys(sold).length === 0 && namedSoldEntries.length === 0) {
+            acts.add({ message: 'No hay números seleccionados.', mode: 'error', lifetime: 3 });
             return false;
         }
         return true;
     }
 
+    function snapshotBetForPreview(bet: any) {
+        if (!bet) return null;
+        return {
+            ...bet,
+            positions: Array.isArray(bet.positions)
+                ? bet.positions.map((position: any) => ({ ...position }))
+                : []
+        };
+    }
+
     async function processTicket() {
         const drawScheduleId = selectedBet?.schedule_id ?? selectedBet?.draw_schedule_id;
         if (!canSellSelectedNumbers(drawScheduleId)) return;
-        soldSnapshot = { ...sold };
-        unnamedSoldEntriesSnapshot = [...unnamedSoldEntries];
-        soldAmountNamesSnapshot = { ...soldAmountNames };
-        namedSoldEntriesSnapshot = [...namedSoldEntries];
         if (hasProhibitedNumbers(currentAmountsByNumber())) return;
+
+        soldSnapshot = { ...sold };
+        namedSoldEntriesSnapshot = [...namedSoldEntries];
+        ticketEntriesSnapshot = [...unnamedSoldEntries, ...namedSoldEntries];
+        soldAmountNamesSnapshot = {};
         isSubmitting = true;
+
         try {
             const response = await fetch('/puesto/venta', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     date: selectedDate,
                     draw_schedule_id: drawScheduleId,
-                    details: details,
-                    numbers: buildNumbersPayload(unnamedSoldEntriesSnapshot, namedSoldEntriesSnapshot)
+                    details,
+                    numbers: buildNumbersPayload([...unnamedSoldEntries, ...namedSoldEntries])
                 })
             });
 
-            isSubmitting = false;
-
             if (!response.ok) {
-                acts.add({
-                    message: 'Hubo un error al crear el tiquete.',
-                    mode: 'error',
-                    lifetime: 3
-                });
+                acts.add({ message: 'Hubo un error al crear el tiquete.', mode: 'error', lifetime: 3 });
                 return;
             }
 
-            const responseBody = await response.json().catch(() => null);
-            createdTicket = Array.isArray(responseBody?.items) ? responseBody.items[0] : null;
+            const payload = await response.json().catch(() => null);
+            createdTicket = Array.isArray(payload?.items) ? payload.items[0] : null;
             ticketPreviewBet = snapshotBetForPreview(selectedBet);
             ticketPreviewDate = selectedDate;
+
             if (selectedDate === today) {
                 sellingMatrix.update((matrix) => {
-                    for (const [number, price] of Object.entries(soldSnapshot)) {
-                        matrix[number] = (matrix[number] || 0) + price;
+                    for (const [number, amount] of Object.entries(soldSnapshot)) {
+                        matrix[number] = (matrix[number] || 0) + amount;
                     }
                     for (const entry of namedSoldEntriesSnapshot) {
                         matrix[entry.number] = (matrix[entry.number] || 0) + entry.amount;
                     }
                     return matrix;
                 });
-                total.update((n) => n
-                    + Object.values(soldSnapshot).reduce((sum, item) => sum + item, 0)
-                    + namedSoldEntriesSnapshot.reduce((sum, item) => sum + item.amount, 0));
+                total.update((current) =>
+                    current
+                    + Object.values(soldSnapshot).reduce((sum, amount) => sum + amount, 0)
+                    + namedSoldEntriesSnapshot.reduce((sum, entry) => sum + entry.amount, 0)
+                );
             }
-            showTicketPreviewModal = true;
-            sold = {};
-            unnamedSoldEntries = [];
-            soldAmountNames = {};
-            namedSoldEntries = [];
-            soldOrder = [];
+
             detailsSnapshot = details;
             details = '';
+            cleanSell();
+            showTicketPreviewModal = true;
         } catch (error) {
-            isSubmitting = false;
             console.error(error);
-            acts.add({
-                message: 'Hubo un error al crear el tiquete.',
-                mode: 'error',
-                lifetime: 3
-            });
+            acts.add({ message: 'Hubo un error al crear el tiquete.', mode: 'error', lifetime: 3 });
+        } finally {
+            isSubmitting = false;
         }
     }
 
-    function deleteNumber(id: number) {
-        const entry = unnamedSoldEntries.find((item) => item.id === id);
-        if (!entry) return;
-        unnamedSoldEntries = unnamedSoldEntries.filter((item) => item.id !== id);
-        sold = { ...sold };
-        sold[entry.number] -= entry.amount;
-        if (sold[entry.number] <= 0) delete sold[entry.number];
-        soldOrder = soldOrder.filter((item) => item.type !== 'number' || item.id !== id);
+    function cleanSell() {
+        sold = {};
+        unnamedSoldEntries = [];
+        namedSoldEntries = [];
+        soldOrder = [];
+        priceValue = '';
+        numberValue = '';
+        reventadoAmountValue = '';
+        showReventadoAmount = false;
+        selectedAmountName = null;
+        isMegareventado = false;
+        selectedRowIndex = 0;
     }
 
     function deleteEntry(index: number) {
-        const entry = displayedSoldEntries[index];
-        if (!entry) return;
+        const row = displayedSoldEntries[index];
+        if (!row) return;
 
-        if (entry.type === 'number') {
-            deleteNumber(entry.id);
-            return;
+        const idsToDelete = new Set(row.ids);
+        const removedUnnamedEntries = unnamedSoldEntries.filter((entry) => idsToDelete.has(entry.id));
+        const nextSold = { ...sold };
+        for (const entry of removedUnnamedEntries) {
+            const amount = (nextSold[entry.number] ?? 0) - entry.amount;
+            if (amount <= 0) delete nextSold[entry.number];
+            else nextSold[entry.number] = amount;
         }
-
-        namedSoldEntries = namedSoldEntries.filter((namedEntry) => namedEntry.id !== entry.id);
-        soldOrder = soldOrder.filter((orderedEntry) =>
-            orderedEntry.type !== 'named' || orderedEntry.id !== entry.id
-        );
+        sold = nextSold;
+        unnamedSoldEntries = unnamedSoldEntries.filter((entry) => !idsToDelete.has(entry.id));
+        namedSoldEntries = namedSoldEntries.filter((entry) => !idsToDelete.has(entry.id));
+        soldOrder = soldOrder.filter((item) => !idsToDelete.has(item.id));
+        selectedRowIndex = Math.max(0, Math.min(selectedRowIndex, displayedSoldEntries.length - 1));
     }
 
     function loadTicketEntries(entries: Array<{
@@ -467,164 +417,51 @@
         is_reventado?: number | boolean;
         is_megareventado?: number | boolean;
     }>) {
-        const unnamedAmounts: Record<string, number> = {};
-        const nextUnnamedEntries: UnnamedSoldEntry[] = [];
-        const nextNamedEntries: SoldEntry[] = [];
+        const nextSold: Record<string, number> = {};
+        const nextUnnamed: TicketDetail[] = [];
+        const nextNamed: TicketDetail[] = [];
         const nextOrder: SoldOrderEntry[] = [];
 
-        for (const entry of entries) {
-            const number = String(entry.number).padStart(2, '0');
-            if (entry.amount_name) {
-                const namedEntry = {
-                    number,
-                    amount: entry.amount,
-                    amount_name: entry.amount_name,
-                    id: nextEntryId++
-                };
-                nextNamedEntries.push(namedEntry);
-                nextOrder.push({ type: 'named', id: namedEntry.id });
-                continue;
-            }
-
-            const unnamedEntry = {
+        for (const item of entries) {
+            const number = String(item.number).padStart(2, '0');
+            const entry: TicketDetail = {
                 number,
-                amount: entry.amount,
-                id: nextEntryId++,
-                is_reventado: Number(Boolean(entry.is_reventado)),
-                is_megareventado: Number(Boolean(entry.is_megareventado))
+                amount: Number(item.amount) || 0,
+                amount_name: item.amount_name ?? null,
+                is_reventado: Number(Boolean(item.is_reventado)),
+                is_megareventado: Number(Boolean(item.is_megareventado)),
+                id: nextEntryId++
             };
-            nextUnnamedEntries.push(unnamedEntry);
-            nextOrder.push({ type: 'number', id: unnamedEntry.id });
-            unnamedAmounts[number] = (unnamedAmounts[number] ?? 0) + entry.amount;
+            if (entry.amount_name) {
+                nextNamed.push(entry);
+                nextOrder.push({ type: 'named', id: entry.id });
+            } else {
+                nextUnnamed.push(entry);
+                nextOrder.push({ type: 'number', id: entry.id });
+                nextSold[number] = (nextSold[number] ?? 0) + entry.amount;
+            }
         }
 
-        sold = unnamedAmounts;
-        unnamedSoldEntries = nextUnnamedEntries;
-        soldAmountNames = {};
-        namedSoldEntries = nextNamedEntries;
+        const allEntries = [...nextUnnamed, ...nextNamed];
+        const pairedBaseIds = new Set<number>();
+        for (const reventadoEntry of allEntries.filter((entry) => entry.is_reventado)) {
+            const baseEntry = allEntries.find((entry) =>
+                !entry.is_reventado
+                && !pairedBaseIds.has(entry.id)
+                && entry.number === reventadoEntry.number
+                && entry.amount_name === reventadoEntry.amount_name
+            );
+            if (baseEntry) {
+                reventadoEntry.reventadoForId = baseEntry.id;
+                pairedBaseIds.add(baseEntry.id);
+            }
+        }
+
+        sold = nextSold;
+        unnamedSoldEntries = nextUnnamed;
+        namedSoldEntries = nextNamed;
         soldOrder = nextOrder;
-        selectedAmountName = null;
-        priceValue = '';
         numberInput?.focus();
-    }
-
-    function onSubmit(event: Event) {
-        event.preventDefault();
-        processForm();
-    }
-
-    function processForm() {
-        // const formData = new FormData(event.target as HTMLFormElement);
-	    const formData = new FormData(formElement);
-        const numberInput = formData.get("number") as string;
-        const price = (formData.get("price") as string).replace(/\./g, '');
-
-        if (!numberInput || !price) {
-            return;
-        }
-
-        updateSalesData(
-            expandNumberExpression(numberInput),
-            parseInt(price, 10),
-            selectedAmountName
-        );
-    }
-
-    function cleanSell() {
-        if (Object.keys(sold).length === 0 && namedSoldEntries.length === 0) {
-            return;
-        }
-        sold = {};
-        unnamedSoldEntries = [];
-        soldAmountNames = {};
-        namedSoldEntries = [];
-        soldOrder = [];
-    }
-
-    function handleAmountNameShortcut(event: KeyboardEvent) {
-        if (
-            event.repeat ||
-            showConfirmModal ||
-            showTicketPreviewModal ||
-            showTicketsModal ||
-            showJalarModal ||
-            event.target instanceof HTMLTextAreaElement ||
-            (event.target instanceof HTMLElement && event.target.isContentEditable)
-        ) {
-            return false;
-        }
-
-        const shortcut = amountNameItems.find((item: { key?: string }) =>
-            String(item.key ?? '').toLowerCase() === event.key.toLowerCase()
-        );
-        const amount = shortcut ? Number(shortcut.amount) : NaN;
-
-        if (!shortcut || !Number.isFinite(amount) || amount < 0) {
-            return false;
-        }
-
-        event.preventDefault();
-        selectedAmountName = shortcut.name;
-        priceValue = formatThousands(String(shortcut.amount));
-        numberInput?.focus();
-        return true;
-    }
-
-    function generateRandomNumbers() {
-        if (!priceValue.trim()) {
-            randomCountInput?.focus();
-            randomCountInput?.select();
-            return;
-        }
-
-        const price = parseInt(priceValue.replace(/\./g, ''), 10);
-        if (!price || Number.isNaN(price)) {
-            priceInput?.focus();
-            return;
-        }
-
-        const rawCount = Number(randomCount);
-        const requestedCount = Math.min(100, Math.max(1, Number.isFinite(rawCount) ? Math.floor(rawCount) : 1));
-        const existingNumbers = new Set(Object.keys(sold).map((num) => parseInt(num, 10)));
-        const pool = Array.from({ length: 100 }, (_, i) => i).filter(
-            (num) => !existingNumbers.has(num)
-        );
-        if (pool.length === 0) {
-            return;
-        }
-
-        const count = Math.min(requestedCount, pool.length);
-        const numbers: string[] = [];
-
-        for (let i = 0; i < count; i++) {
-            const index = Math.floor(Math.random() * pool.length);
-            const picked = pool.splice(index, 1)[0];
-            numbers.push(String(picked).padStart(2, "0"));
-        }
-
-        updateSalesData(numbers, price);
-        priceInput?.focus();
-        priceValue = '';
-        randomCount = 1;
-    }
-
-    function generatePairs() {
-        if (!priceValue.trim()) {
-            priceInput?.focus();
-            return;
-        }
-
-        const price = parseInt(priceValue.replace(/\./g, ''), 10);
-        if (!price || Number.isNaN(price)) {
-            return;
-        }
-
-        const pairNumbers = Array.from({ length: 10 }, (_, i) => String(i * 11));
-        if (pairNumbers.length === 0) {
-            return;
-        }
-
-        updateSalesData(pairNumbers, price);
     }
 
     async function viewTickets() {
@@ -632,117 +469,14 @@
         showTicketsModal = true;
     }
 
-    function onJalar() {
-        showJalarModal = true;
-    }
-
-    async function handlekeyinput(event: KeyboardEvent) {
-        const target = event.target;
-        const isTyping = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
-
-        if (event.repeat) {
-            return;
-        }
-
-        if (showConfirmModal){
-            if (event.key === "Enter") {
-                event.preventDefault();
-                await handleConfirmDetails();
-            }
-            return;
-        }
-
-        if (handleAmountNameShortcut(event)) {
-            return;
-        }
-
-        switch (event.key) {
-            case "Enter":
-                event.preventDefault();
-                if (isTyping && target instanceof HTMLInputElement && target.id === 'random-count') {
-                    processForm();
-                    priceInput?.focus();
-                } else if (target instanceof HTMLInputElement && target.id === 'number') {
-                    if (priceValue.trim()) {
-                        processForm();
-                        priceInput?.focus();
-                    } else {
-                        target.blur();
-                        priceInput?.focus();
-                    }
-                } else if (target instanceof HTMLInputElement && target.id === 'price') {
-                    numberInput?.focus();
-                } else if (showTicketPreviewModal || showTicketsModal || showJalarModal) {
-                    return;
-                }
-                else {
-                    event.preventDefault();
-                    priceInput?.focus();
-                }
-                break;
-            case "a":
-            case "A":
-                processForm();
-                break;
-            case "r":
-            case "R":
-                await handlePrint();
-                break;
-            case "t":
-            case "T":
-                viewTickets();
-                break;
-            case "J":
-            case "j":
-                onJalar();
-                break;
-            case "p":
-            case "P":
-                generatePairs();
-                break;
-            case "l":
-            case "L":
-                cleanSell();
-                break;
-            case "i":
-            case "I":
-                generateRandomNumbers();
-                break;
-            case "ArrowDown":
-                if (showTicketPreviewModal || showTicketsModal || showJalarModal) {
-                    return;
-                }
-                event.preventDefault();
-                selectedRowIndex = Math.min(selectedRowIndex + 1, Object.keys(sold).length - 1);
-                break;
-            case "ArrowUp":
-                if (showTicketPreviewModal || showTicketsModal || showJalarModal) {
-                    return;
-                }
-                event.preventDefault();
-                selectedRowIndex = Math.max(selectedRowIndex - 1, 0);
-                break;
-            case "x":
-            case "X":
-                if (selectedRowIndex >= 0) {
-                    deleteEntry(selectedRowIndex);
-                    selectedRowIndex = Math.max(0, selectedRowIndex - 1);
-                }
-                break;
-            case "q":
-            case "Q":
-                hasProhibitedNumbers(currentAmountsByNumber());
-                break;
-        }
-    }
-
-    async function handlePrint(event?: SubmitEvent) {
+    function handlePrint(event?: SubmitEvent) {
         event?.preventDefault();
-
         const drawScheduleId = selectedBet?.schedule_id ?? selectedBet?.draw_schedule_id;
-        if(!showTicketPreviewModal && canSellSelectedNumbers(drawScheduleId) && !hasProhibitedNumbers(currentAmountsByNumber())) {
-            showConfirmModal = true;
-        }
+        if (
+            !showTicketPreviewModal
+            && canSellSelectedNumbers(drawScheduleId)
+            && !hasProhibitedNumbers(currentAmountsByNumber())
+        ) showConfirmModal = true;
     }
 
     async function handleConfirmDetails() {
@@ -750,21 +484,73 @@
         await processTicket();
     }
 
+    async function handleKeydown(event: KeyboardEvent) {
+        if (event.repeat) return;
+        if (showConfirmModal) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                await handleConfirmDetails();
+            }
+            return;
+        }
+        if (showTicketPreviewModal || showTicketsModal || showJalarModal || showQrModal) return;
+
+        switch (event.key) {
+            case 'r':
+            case 'R':
+                handlePrint();
+                break;
+            case 't':
+            case 'T':
+                await viewTickets();
+                break;
+            case 'j':
+            case 'J':
+                showJalarModal = true;
+                break;
+            case 'q':
+            case 'Q':
+                hasProhibitedNumbers(currentAmountsByNumber());
+                break;
+            case 'x':
+            case 'X':
+                if (displayedSoldEntries.length > 0) deleteEntry(selectedRowIndex);
+                break;
+            case 'ArrowDown':
+                event.preventDefault();
+                selectedRowIndex = Math.min(selectedRowIndex + 1, displayedSoldEntries.length - 1);
+                break;
+            case 'ArrowUp':
+                event.preventDefault();
+                selectedRowIndex = Math.max(selectedRowIndex - 1, 0);
+                break;
+        }
+    }
+
     $effect(() => {
         isPrintConfirmationOpen = showConfirmModal;
     });
-
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 <TicketPreviewModal
-    bind:showTicketPreviewModal={showTicketPreviewModal}
-    createdTicket={createdTicket}
+    bind:showTicketPreviewModal
+    createdTicket
     bind:sold={soldSnapshot}
     amountNames={soldAmountNamesSnapshot}
-    entries={namedSoldEntriesSnapshot}
+    entries={ticketEntriesSnapshot}
     details={detailsSnapshot}
     selectedBet={ticketPreviewBet}
     selectedDate={ticketPreviewDate}
+/>
+
+<QrModal
+    bind:showQRModal={showQrModal}
+    data={sold}
+    total={soldAmount}
+    date={selectedDate}
+    onClose={() => showQrModal = false}
 />
 
 <ConfirmModalWithInput
@@ -776,11 +562,11 @@
 
 <TicketsModal
     bind:showTicketModal={showTicketsModal}
-    bind:tickets={tickets}
+    bind:tickets
     bind:numbersSold={sold}
-    getSoldNumbersForTicket={getSoldNumbersForTicket}
-    getSoldAmountNamesForTicket={getSoldAmountNamesForTicket}
-    getSoldEntriesForTicket={getSoldEntriesForTicket}
+    getSoldNumbersForTicket
+    getSoldAmountNamesForTicket
+    getSoldEntriesForTicket
     loadSoldEntries={loadTicketEntries}
 />
 
@@ -790,134 +576,84 @@
     loadSoldEntries={loadTicketEntries}
 />
 
-<svelte:window onkeydown={handlekeyinput} />
-<section class="sell">
+<div class="sell">
     {#if selectedAmountName}
         <span class="selected-amount-name">Rifa: {selectedAmountName}</span>
     {/if}
     <span class="sold-amount">Tiquete: ₡{formatAmount(soldAmount)}</span>
-    <form onsubmit={onSubmit} bind:this={formElement}>
-        <div class="question monto">
-            <label for="price">Monto:</label>
-            <input
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9.]*"
-                id="price"
-                name="price"
-                bind:this={priceInput}
-                bind:value={priceValue}
-                oninput={handlePriceInput}
-            />
-        </div>
-        <div class="question numero">
-            <label for="number">Numero:</label>
-            <input
-                id="number"
-                name="number"
-                inputmode="numeric"
-                pattern="[0-9+*\-]*"
-                min="0"
-                max="99"
-                bind:this={numberInput}
-                oninput={handleNumberInput}
-            />
-        </div>
-        <button type="submit"><div class="button-name"><p>A</p>gregar</div></button>
-    </form>
-    <div class="buttons-group">
-        <button
-            onclick={cleanSell}
-            disabled={Object.keys(sold).length === 0 && namedSoldEntries.length === 0}
-        >
-            <TrashBinSolid class="shrink-0 h-4 w-4" />
-            <div class="button-name"><p>L</p>impiar</div>
-        </button>
-        <button onclick={generatePairs}>
-            <CubeSolid class="shrink-0 h-4 w-4" />
-            <div class="button-name"><p>P</p>ares</div>
-        </button>
-        <div class="random-controls">
-            <button onclick={generateRandomNumbers}>
-                <QuestionCircleSolid class="shrink-0 h-4 w-4" />
-                <div class="button-name">Aleator<p>i</p>o</div>
-            </button>
-            <input
-                class="random-count"
-                id="random-count"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-                bind:value={randomCount}
-                bind:this={randomCountInput}
-                aria-label="Cantidad de aleatorios"
-            />
-        </div>
-    </div>
+
+    <SaleForm
+        bind:priceValue
+        bind:numberValue
+        bind:reventadoAmountValue
+        bind:showReventadoAmount
+        bind:priceInput
+        bind:numberInput
+        showReventado={Boolean(selectedBet?.draw_is_reventado)}
+        bind:selectedAmountName
+        {amountNameItems}
+        {updateSalesData}
+    />
+
+    {#if selectedBet?.draw_is_megareventado}
+        <Reventado
+            bind:number={numberValue}
+            bind:price={priceValue}
+            bind:megareventado={isMegareventado}
+            showMegareventado={Boolean(selectedBet?.draw_is_megareventado)}
+        />
+    {/if}
+
+    <SaleActions
+        {sold}
+        hasNamedEntries={namedSoldEntries.length > 0}
+        hasPendingSale={Boolean(
+            priceValue
+            || numberValue
+            || reventadoAmountValue
+            || showReventadoAmount
+            || selectedAmountName
+            || isMegareventado
+        )}
+        bind:priceValue
+        bind:priceInput
+        bind:randomCount
+        bind:randomCountInput
+        {updateSalesData}
+        clearSell={cleanSell}
+    />
+
     <div class="sold">
-        <div class="sold-table scroll-thin">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Numero</th>
-                        <th>Monto</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {#each displayedSoldEntries as entry, index}
-                        <tr
-                            bind:this={rowRefs[index]}
-                            class:selected-row = {index === selectedRowIndex}
-                            onclick={() => {
-                                selectedRowIndex = index;
-                            }}
-
-                        >
-                            <td>{entry.number}</td>
-                            <td>{entry.amount_name || `₡${entry.price}`}</td>
-                            <td>
-                                <button class="negative" onclick={() => deleteEntry(index)}>X</button>
-                            </td>
-                        </tr>
-                    {/each}
-                </tbody>
-            </table>
-        </div>
-    <form onsubmit={handlePrint}>
-        <button
-            type="submit"
-            disabled={(Object.keys(sold).length === 0 && namedSoldEntries.length === 0) || isSubmitting}
-        >
-            <PrinterSolid class="shrink-0 h-4 w-4" />
-            <div class="button-name">Imp<p>r</p>imir</div>
-        </button>
-    </form>
-    <div class="buttons-group">
-            <button onclick={onJalar}>
-                <CameraPhotoSolid class="shrink-0 h-4 w-4" />
-                <div class="button-name"><p>J</p>alar tiquete</div>
-            </button>
-            <button onclick={viewTickets}>
-                <ReceiptSolid class="shrink-0 h-4 w-4" />
-                <div class="button-name"><p>T</p>iquetes</div>
-            </button>
-
-        </div>
+        <TicketTable
+            entries={displayedSoldEntries}
+            bind:selectedRowIndex
+            deleteEntry={deleteEntry}
+        />
+        <TicketActions
+            hasItems={Object.keys(sold).length > 0 || namedSoldEntries.length > 0}
+            {isSubmitting}
+            handlePrint={handlePrint}
+            bind:showQrModal
+            bind:showJalarModal
+            viewTickets={viewTickets}
+        />
     </div>
-</section>
+</div>
+
 <style>
     .sell {
+        display: flex;
+        flex: 0.75;
         flex-direction: column;
+        gap: 0.75rem;
         width: 100%;
-        height: 100%;
-        position: relative;
         padding: 1rem;
         box-sizing: border-box;
+        position: relative;
         background: #fff;
         border: 1px dashed var(--color-border);
         box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
-        flex: 1;
+        height: 100%;
     }
 
     .selected-amount-name {
@@ -930,129 +666,18 @@
         white-space: nowrap;
     }
 
-    .sell::before {
-        top: -4px;
-    }
-
-    .sell::after {
-        bottom: -4px;
-    }
-
-    .sell form {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-end;
-        width: 100%;
-        gap: 1rem;
-    }
-
-    span{
-        font-size: 1.25rem;
-    }
-
     .sold-amount {
-        margin-bottom: 1rem;
-        margin-right: auto;
-    }
-
-    .question {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-    }
-
-    .question input {
-        width: 100%;
-    }
-
-    .question.monto {
-        flex: 1;
-    }
-
-    .question.numero {
-        flex: 4;
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 600;
     }
 
     .sold {
-        width: 100%;
-        flex:1;
-    }
-    .sold-table {
-        max-height: 330px;
-        overflow-y: auto;
-    }
-
-    .sold table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    :global(.set-section th),
-    :global(.set-section td) {
-        padding: 0.25rem 0.5rem;
-        text-align: left;
-        border: 1px solid #ccc;
-    }
-
-    .sold th {
-        background-color: var(--color-box-background);
-        font-weight: 600;
-        border: 1px solid #ccc;
-        border-bottom: 2px solid #ccc;
-        position: sticky;
-        top: 0;
-        z-index: 2;
-    }
-
-    .sold tr:hover {
-        background-color: #f9fafb;
-    }
-
-    .sold button {
-        width: 100%;
-    }
-
-    :global(.set-section  .negative) {
-        padding: 0.25rem 0rem;
-    }
-
-    .buttons-group {
         display: flex;
-        gap: 0.5rem;
-        margin: 1rem 0;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
         width: 100%;
-        font-size: medium;
+        gap: 0.25rem;
     }
-
-    .buttons-group button {
-        flex: 1;
-        padding: 0.5rem 0.5rem;
-    }
-
-    .random-controls {
-        display: flex;
-        gap: 0.5rem;
-        border-radius: 0.25rem;
-        background-color: var(--color-theme-1);
-        padding: 0.5rem 1rem;
-        flex:1;
-    }
-
-    .random-controls button {
-        flex: 1;
-        background: none;
-        padding: 0;
-    }
-
-    .random-controls input {
-        width: 2rem;
-        padding: 0rem;
-        text-align: center;
-    }
-
-    .selected-row {
-        outline: 2px solid var(--color-theme-1);
-        outline-offset: -2px;
-    }
-
 </style>
