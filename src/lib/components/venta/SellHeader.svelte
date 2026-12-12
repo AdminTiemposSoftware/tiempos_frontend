@@ -8,6 +8,7 @@
         message = $bindable(),
         availableBets = $bindable(),
         selectedBet = $bindable(),
+        showingReventadoMatrix = $bindable(false),
         prohibitedPercentage = $bindable(),
         isPrintConfirmationOpen = false
     } = $props();
@@ -134,6 +135,7 @@
         }
 
         selectedBet = nextBet;
+        showingReventadoMatrix = false;
 
         queueMicrotask(() => {
             const nextInput = document.querySelector<HTMLInputElement>(`input[name="sorteo"][value="${nextBet.schedule_id}"]`);
@@ -142,9 +144,24 @@
     }
 
     function handleBetKeydown(event: KeyboardEvent) {
-        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-        if (isPrintConfirmationOpen) return;
         const target = event.target;
+        const isTypingTarget = target instanceof HTMLTextAreaElement
+            || (target instanceof HTMLInputElement && target.type !== 'radio')
+            || (target instanceof HTMLElement && target.isContentEditable);
+        const isArrowKey = event.key === 'ArrowRight' || event.key === 'ArrowLeft';
+
+        if (event.shiftKey && isArrowKey) {
+            if (!isPrintConfirmationOpen) {
+                event.preventDefault();
+                if (selectedBet?.draw_is_reventado) {
+                    showingReventadoMatrix = !showingReventadoMatrix;
+                }
+            }
+            return;
+        }
+
+        if (!isArrowKey) return;
+        if (isPrintConfirmationOpen) return;
 
         if (sortedBets.length < 2) {
             return;
@@ -205,6 +222,16 @@
                                 onchange={() => {
                                     if (!isPrintConfirmationOpen) {
                                         selectedBet = bet;
+                                        showingReventadoMatrix = false;
+                                    }
+                                }}
+                                onclick={() => {
+                                    if (
+                                        !isPrintConfirmationOpen
+                                        && selectedBet?.schedule_id === bet.schedule_id
+                                        && bet.draw_is_reventado
+                                    ) {
+                                        showingReventadoMatrix = !showingReventadoMatrix;
                                     }
                                 }}
                                 disabled={isPrintConfirmationOpen}
@@ -215,6 +242,11 @@
                                     {#if index === previousBetIndex}{"<"}{/if}
                                 </span>
                                 <span class="sorteo-pill-text">{bet.draw_name} {bet.schedule_name}</span>
+                                {#if selectedBet?.schedule_id === bet.schedule_id && bet.draw_is_reventado}
+                                    <span class="matrix-view-indicator">
+                                        {showingReventadoMatrix ? 'Reventado' : 'Normal'}
+                                    </span>
+                                {/if}
                                 <span class="sorteo-direction" aria-hidden="true">
                                     {#if index === nextBetIndex}{">"}{/if}
                                 </span>
@@ -236,6 +268,7 @@
         gap: 1rem;
         width: 100%;
     }
+
     .sorteo-radio {
         display: flex;
         flex: 5;
@@ -244,22 +277,26 @@
         min-width: 0;
         flex-wrap: wrap;
     }
+
     .sorteo-label {
         font-weight: 600;
         white-space: nowrap;
         align-self: center;
     }
+
     .sorteo-option {
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
         cursor: pointer;
     }
+
     .sorteo-input {
         position: absolute;
         opacity: 0;
         pointer-events: none;
     }
+
     .sorteo-pill {
         display: inline-flex;
         align-items: center;
@@ -269,16 +306,29 @@
         transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
         user-select: none;
     }
+
     .sorteo-pill-text {
         white-space: nowrap;
     }
+
+    .matrix-view-indicator {
+        border-radius: 9999px;
+        padding: 0.1rem 0.4rem;
+        background: rgba(255, 255, 255, 0.2);
+        font-size: 0.7rem;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+
     .sorteo-input:checked + .sorteo-pill {
         background: var(--color-theme-1);
         color: #fff;
     }
+
     .sorteo-option:hover .sorteo-pill {
         border-color: var(--color-theme-2);
     }
+
     .sorteo-direction {
         width: 1vw;
         display: flex;
@@ -290,6 +340,7 @@
         gap: 1rem;
         flex: 1;
     }
+
     .header-content {
         display: flex;
         flex-direction: column;
@@ -324,5 +375,4 @@
     .left {
         flex: 1;
     }
-
 </style>

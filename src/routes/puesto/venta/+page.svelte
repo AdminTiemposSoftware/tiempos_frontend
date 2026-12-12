@@ -4,7 +4,7 @@
     import Sell from "$lib/components/venta/Sell.svelte";
     import SellHeader from "$lib/components/venta/SellHeader.svelte";
     import { prohibitedNumbers } from "../../../lib/stores/UpdateSellMatrix";
-    import { sellingMatrix } from "../../../lib/stores/UpdateSellMatrix";
+    import { reventadoSellingMatrix, sellingMatrix } from "../../../lib/stores/UpdateSellMatrix";
     import { auth } from "$lib/stores/auth";
     import { total } from "../../../lib/stores/UpdateSellMatrix";
 
@@ -98,6 +98,7 @@
     const utcMinus6Date = new Date(Date.now() - 6 * 60 * 60 * 1000);
     let selectedDate = $state(utcMinus6Date.toISOString().split('T')[0]);
     let selectedBet = $state<AvailableBet | null>(null);
+    let showingReventadoMatrix = $state(false);
     let prohibitedPercentage = $state();
     let availableBets = $state<AvailableBet[]>([]);
     let isMatrixLoading = $state(false);
@@ -163,6 +164,7 @@
 
         if (selectedBet?.schedule_id !== nextSelectedBet?.schedule_id) {
             selectedBet = nextSelectedBet;
+            showingReventadoMatrix = false;
         }
 
         prohibitedPercentage = $auth.user?.prohibitedPercentage;
@@ -174,12 +176,23 @@
             Array.from({ length: 100 }, (_, i) => [i, 0])
         ) as Record<number, number>;
 
+        const reventadoMatrix = Object.fromEntries(
+            Array.from({ length: 100 }, (_, i) => [i, 0])
+        ) as Record<number, number>;
+
         for (const item of items) {
-            matrix[item.number] = Number(item.amount) || 0;
+            const amount = Number(item.amount) || 0;
+            const isReventado = item.is_reventado === true || Number(item.is_reventado) === 1;
+            const targetMatrix = isReventado ? reventadoMatrix : matrix;
+            targetMatrix[item.number] = (targetMatrix[item.number] || 0) + amount;
         }
 
         sellingMatrix.set(matrix);
-        total.set(Object.values(matrix).reduce((sum, value) => sum + value, 0));
+        reventadoSellingMatrix.set(reventadoMatrix);
+        total.set(
+            Object.values(matrix).reduce((sum, value) => sum + value, 0)
+            + Object.values(reventadoMatrix).reduce((sum, value) => sum + value, 0)
+        );
 
         isMatrixLoading = false;
     });
@@ -380,6 +393,7 @@
             bind:selectedDate={selectedDate}
             bind:availableBets={availableBets}
             bind:selectedBet={selectedBet}
+            bind:showingReventadoMatrix
             bind:prohibitedPercentage={prohibitedPercentage}
             isPrintConfirmationOpen={isPrintConfirmationOpen}
         />
@@ -392,6 +406,7 @@
             getSoldEntriesForTicket={getSoldEntriesForTicket}
             selectedBet={selectedBet}
             prohibitedPercentage={prohibitedPercentage}
+            bind:showingReventadoMatrix
             bind:isPrintConfirmationOpen={isPrintConfirmationOpen}
             amountNameItems={amountNameItems}
         />
@@ -402,6 +417,8 @@
             animateKey={selectedBet?.schedule_id ?? "none"}
             isLoading={isMatrixLoading}
             prohibitedPercentage={prohibitedPercentage}
+            isReventadoDraw={Boolean(selectedBet?.draw_is_reventado)}
+            bind:showingReventado={showingReventadoMatrix}
         />
     </section>
 </section>

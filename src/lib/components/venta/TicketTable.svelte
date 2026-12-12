@@ -89,13 +89,6 @@
         outline-offset: -2px;
     }
 
-    .amount-cell {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-    }
-
     .reventado-badge {
         display: inline-flex;
         align-items: center;
