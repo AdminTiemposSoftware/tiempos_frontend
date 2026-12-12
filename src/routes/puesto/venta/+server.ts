@@ -47,27 +47,44 @@ export const POST: RequestHandler = async ({ request, fetch, locals, cookies }) 
 		return json({ error: 'numbers must be a non-empty list' }, { status: 400 });
 	}
 
-	const response = await fetch(`${baseUrl}/ticket`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`,
-			'X-Auth-App': 'puesto'
-		},
-        body: JSON.stringify({
-            date,
-			draw_schedule_id,
-			branch_id: branchId,
-            details,
-			user_id: userId,
-			numbers
-		})
-	});
+	try {
+		const response = await fetch(`${baseUrl}/ticket`, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Authorization: `Bearer ${token}`,
+				'X-Auth-App': 'puesto'
+			},
+			body: JSON.stringify({
+				date,
+				draw_schedule_id,
+				branch_id: branchId,
+				details,
+				user_id: userId,
+				numbers
+			})
+		});
 
-	if (!response.ok) {
-		return json({ error: 'Failed to create ticket' }, { status: 400 });
+		if (!response.ok) {
+			const errorBody = await response.text();
+			console.error('La API rechazó la creación del tiquete.', {
+				status: response.status,
+				statusText: response.statusText,
+				response: errorBody || '(respuesta vacía)'
+			});
+			return json(
+				{
+					error: 'Failed to create ticket',
+					details: errorBody || response.statusText
+				},
+				{ status: response.status }
+			);
+		}
+
+		const responseBody = await response.json().catch(() => null);
+		return json({ success: true, items: responseBody?.items ?? [] });
+	} catch (error) {
+		console.error('Error al comunicarse con la API para crear el tiquete.', error);
+		return json({ error: 'Unable to reach ticket API' }, { status: 502 });
 	}
-
-	const responseBody = await response.json().catch(() => null);
-	return json({ success: true, items: responseBody?.items ?? [] });
 };

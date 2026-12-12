@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { fade } from 'svelte/transition';
     import { formatAmount, type ReportItem } from './grouping';
 
     let {
@@ -11,11 +12,13 @@
         numberTotals = {},
         breakdown = {},
         useSellingMatrixFallback = true,
+        isReventadoDraw = false,
+        showingReventado = $bindable(false),
         winnerNumbers = [],
         reportProhibitedNumbers = []
     } = $props();
 
-    import { sellingMatrix } from '../../stores/UpdateSellMatrix';
+    import { reventadoSellingMatrix, sellingMatrix } from '../../stores/UpdateSellMatrix';
     import { prohibitedNumbers } from '../../stores/UpdateSellMatrix';
 
     let groupedNumbers = $state<Record<number, ReportItem[]>>({});
@@ -64,14 +67,21 @@
             return reportAmount;
         }
 
-        return useSellingMatrixFallback ? ($sellingMatrix[index] || 0) : 0;
+        if (!useSellingMatrixFallback) return 0;
+        return showingReventado
+            ? ($reventadoSellingMatrix[index] || 0)
+            : ($sellingMatrix[index] || 0);
     }
 
 </script>
 
 <section class="matrix-container">
-    {#key animateKey}
-        <div class="matrix-wrapper">
+    <div class="matrix-frame" class:reventado-draw={isReventadoDraw}>
+        {#if showingReventado}
+            <span class="matrix-frame-label">Reventado</span>
+        {/if}
+        {#key `${animateKey ?? ''}:${showingReventado}`}
+        <div class="matrix-wrapper" transition:fade={{ duration: 180 }}>
             {#if isLoading}
                 <div class="matrix-spinner" aria-label="Loading" role="status">
                     <div class="spinner"></div>
@@ -147,10 +157,39 @@
                 {/each}
             </div>
         </div>
-    {/key}
+        {/key}
+    </div>
 </section>
 
 <style>
+    .matrix-frame {
+        position: relative;
+        width: fit-content;
+        max-width: 100%;
+        border: 3px  solid transparent;
+        padding: 0.45rem;
+        margin-top: 0.45rem;
+    }
+
+    .matrix-frame.reventado-draw {
+        border-color: var(--color-text);
+    }
+
+    .matrix-frame-label {
+        position: absolute;
+        top: -0.65rem;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0 0.5rem;
+        background: var(--color-bg-1);
+        background-image: radial-gradient(50% 50% at 50% 50%, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0) 100%), linear-gradient(180deg, var(--color-bg-0) 0%, var(--color-bg-1) 15%, var(--color-bg-2) 50%);
+        color: var(--color-text);
+        font-size: 0.9rem;
+        font-weight: 700;
+        line-height: 1.2;
+        text-transform: uppercase;
+    }
+
     .report-tooltip {
         position: absolute;
         bottom: calc(100% + 0.5rem);
