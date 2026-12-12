@@ -18,6 +18,14 @@ export const POST: RequestHandler = async ({ request, fetch, locals, cookies }) 
     const positionId = payload?.position_id;
     const number = payload?.number;
     const date = payload?.date;
+    const isReventado = payload?.is_reventado ?? false;
+
+    if (typeof isReventado !== 'boolean') {
+        return new Response(JSON.stringify({ error: 'is_reventado must be a boolean.' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' }
+        });
+    }
 
     if (!positionId || number === undefined || !date) {
         return new Response(JSON.stringify({ error: 'Missing required fields.' }), {
@@ -33,7 +41,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals, cookies }) 
             Authorization: `Bearer ${token}`,
             'X-Auth-App': 'banca'
         },
-        body: JSON.stringify({ position_id: positionId, number, date })
+        body: JSON.stringify({ position_id: positionId, number, date, is_reventado: isReventado })
     });
 
     const responsePayload = await response.json().catch(() => null);
