@@ -144,7 +144,7 @@
 
 		{#if data?.prohibitedItems?.length > 0}
 			<div class="number-list">
-				{#each data.prohibitedItems as item}
+			    {#each [...data.prohibitedItems].sort((a, b) => Number(a.number) - Number(b.number)) as item}
 					<span class="prohibited-badge">
 						{formatValue(item.number)}
 					</span>

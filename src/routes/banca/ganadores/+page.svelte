@@ -20,7 +20,6 @@
     let drawScheduleNames: { value: number; label: string }[] = $state([]);
     let hasLoadedDefaultFilters = $state(false);
     let isLoadingTickets = $state(false);
-    let totalWinnerTickets = $state(0);
     let totalWon = $state(0);
     let totalPaid = $state(0);
     let totalPending = $state(0);
@@ -444,11 +443,9 @@
             }
 
             winnerTickets = [...groupedTickets.values()];
-            totalWinnerTickets = winnerTickets.reduce((total, ticket) => total + ticket.total, 0);
             updateWinnerStatistics();
         } catch {
             winnerTickets = [];
-            totalWinnerTickets = 0;
             totalWon = 0;
             totalPaid = 0;
             totalPending = 0;
@@ -649,10 +646,6 @@
         />
         <div class="total-amount">
             <div class="statistic">
-                <p class="total-label">Venta</p>
-                <p>₡{formatAmount(totalWinnerTickets)}</p>
-            </div>
-            <div class="statistic">
                 <p class="total-label">Total ganado</p>
                 <p>₡{formatAmount(totalWon)}</p>
             </div>
@@ -731,7 +724,7 @@
 
     .total-amount {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 0.75rem;
     }
 
