@@ -21,12 +21,12 @@
 		}
 	}
 
-	function isSelected(value: number) {
+	function isSelected(value: string | number) {
 		return selected.includes(value);
 	}
 
 	function toggleAll() {
-		if (selected.length === options.length) {
+		if (allSelected) {
 			selected = [];
 			return;
 		}
@@ -37,7 +37,9 @@
 	const selectedItems = $derived(options.filter((x: Option) => selected.includes(x.value)));
 	const visibleSelectedItems = $derived(selectedItems.slice(0, MAX_VISIBLE_LABELS));
 	const remainingSelectedCount = $derived(Math.max(0, selectedItems.length - MAX_VISIBLE_LABELS));
-	const allSelected = $derived(options.length > 0 && selected.length === options.length);
+	const allSelected = $derived(
+		options.length > 0 && options.every((option: Option) => selected.includes(option.value))
+	);
 </script>
 
 <svelte:window

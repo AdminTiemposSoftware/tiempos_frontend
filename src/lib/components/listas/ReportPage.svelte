@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { GROUPING_OPTIONS, type GroupingMode } from '$lib/components/venta/grouping';
+	import { GROUPING_OPTIONS, type GroupingMode } from '../venta/grouping';
 	import { PrinterSolid } from "flowbite-svelte-icons";
-	import SelectModal from '$lib/components/SelectModal.svelte';
+	import SelectModal from '../SelectModal.svelte';
 	import { acts } from '@tadashi/svelte-notification';
 
 	let {
@@ -21,6 +21,7 @@
 	let to = $state(utcMinus6Date.toISOString().split('T')[0]);
 	let scheduleOptions = $state<{ value: number; label: string }[]>([]);
 	let selectedDrawSchedule = $state<number[]>([]);
+	let scheduleSelectionInitialized = $state(false);
 	let selectedBranch = $state<number[]>([]);
 	let groups = $state<GroupSection[]>(Array.isArray(initialGroups) ? initialGroups : []);
 	let totals = $state(initialTotals ?? { total: 0, comission: 0, devolution: 0, buy: 0, winner_total: 0, net: 0 });
@@ -37,8 +38,9 @@
 				label: `${String(item.draw_name ?? '')} - ${String(item.draw_schedule_name ?? '')}`.replace(/^ - | - $/g, '')
 			}))
 			.filter((item) => Number.isFinite(item.value));
-		if (!hasGeneratedReport && selectedDrawSchedule.length === 0) {
+		if (!scheduleSelectionInitialized && scheduleOptions.length > 0) {
 			selectedDrawSchedule = scheduleOptions.map((item) => item.value);
+			scheduleSelectionInitialized = true;
 		}
 	});
 
@@ -521,7 +523,7 @@
 		display: flex;
 		flex: 4;
 		flex-direction: column;
-  height: 100%;
+        height: 100%;
 	}
 
 	.group {
