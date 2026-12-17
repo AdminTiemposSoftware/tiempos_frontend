@@ -58,9 +58,7 @@
         date: string;
         details: string;
         paid_by: string;
-        amount: number;
         branch_name: string;
-        number: number;
         draw_name: string;
         draw_schedule_name: string;
         enabled: boolean;
@@ -69,6 +67,12 @@
         multiplier: number;
         numbersSold: Record<number, number>;
         amountNames: Record<number, string | null>;
+        entries: Array<{
+            number: string;
+            amount: number;
+            amount_name: string | null;
+            is_reventado: boolean;
+        }>;
         numberFlags: Record<number, {
             is_reventado: boolean;
             is_megareventado: boolean;
@@ -465,6 +469,7 @@
                         multiplier: Number(item.position_multiplier ?? 0),
                         numbersSold: initialNumbersSold,
                         amountNames: {},
+                        entries: [],
                         numberFlags: {},
                         paid: Boolean(item.paid),
                         paid_by: String(item.paid_by ?? ''),
@@ -482,11 +487,18 @@
                 }
 
                 if (number !== null && Number.isFinite(number) && Number.isFinite(amount)) {
+                    const isReventado = item.is_reventado === true || Number(item.is_reventado) === 1;
                     ticket.numbersSold[number] = (ticket.numbersSold[number] ?? 0) + amount;
                     ticket.amountNames[number] = item.amount_name ?? null;
+                    ticket.entries.push({
+                        number: String(number).padStart(2, '0'),
+                        amount,
+                        amount_name: item.amount_name ?? null,
+                        is_reventado: isReventado
+                    });
                     ticket.numberFlags[number] = {
-                        is_reventado: Boolean(item.is_reventado),
-                        is_megareventado: Boolean(item.is_megareventado)
+                        is_reventado: isReventado,
+                        is_megareventado: item.is_megareventado === true || Number(item.is_megareventado) === 1
                     };
                     ticket.total += amount;
                 }

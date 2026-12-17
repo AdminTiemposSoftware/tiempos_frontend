@@ -20,6 +20,12 @@
         multiplier: number;
         numbersSold: Record<number, number>;
         amountNames: Record<number, string | null>;
+        entries: Array<{
+            number: string;
+            amount: number;
+            amount_name: string | null;
+            is_reventado: boolean;
+        }>;
         numberFlags: Record<number, {
             is_reventado: boolean;
             is_megareventado: boolean;
@@ -180,6 +186,7 @@
 <TicketPreviewModal
     bind:showTicketPreviewModal={showTicketPreviewModal}
     winnerTicket={selectedTicket}
+    createdTicket={null}
     showPrintButton={false}
 />
 
