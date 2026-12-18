@@ -1,11 +1,41 @@
 <script lang="ts">
 	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 	import PuestoModal from '$lib/components/puestos/PuestoModal.svelte';
+	import PuestoCard from '$lib/components/puestos/PuestoCard.svelte';
 	import UserModal from '../../../lib/components/puestos/UserModal.svelte';
-	import { PenSolid, TrashBinSolid } from 'flowbite-svelte-icons';
 	import { auth } from '$lib/stores/auth';
 	import { invalidateBancaFilterCache } from '$lib/stores/bancaFilterCache';
 	import { acts } from '@tadashi/svelte-notification'
+
+	type Puesto = {
+		id?: number;
+		banking_id: number;
+		name: string;
+		location: string;
+		prohibited_percentage?: number | string;
+		comission?: number | string | null;
+		buy: number | '' | null;
+		buy_first_place: number | '' | null;
+		user_count?: number;
+		draw_count?: number;
+		users: Array<{ id?: number; username: string; name: string; phone: string; password?: string }>;
+		sorteos: Array<{
+			draw_id: number;
+			type: string;
+			days: string;
+			draw_name: string;
+			draw_schedule_id: number;
+			draw_schedule_time: string;
+			draw_schedule_name: string;
+			is_reventado: boolean;
+			is_megareventado: boolean;
+			comission: string;
+			prohibited_percentage?: number | string;
+			buy?: number | '' | null;
+			buy_first_place?: number | '' | null;
+			enabled?: boolean;
+		}>;
+	};
 
 	let { data } = $props();
 	let showModal = $state(false);
@@ -22,21 +52,6 @@
 	let puestoToDelete = $state<Puesto | null>(null);
 	let expandedPuestos = $state<number[]>([]);
 	let puestos = $state<Puesto[]>([]);
-
-	type Puesto = {
-		id?: number;
-		banking_id: number;
-		name: string;
-		location: string;
-		prohibited_percentage?: number | string;
-		comission?: number | string | null;
-		buy: number | '' | null;
-		buy_first_place: number | '' | null;
-		user_count?: number;
-		draw_count?: number;
-		users?: Array<{ id?: number; username: string; name: string; phone: string; password?: string }>;
-		sorteos?: Array<{ draw_id: number; type: string; days: string; draw_name: string; draw_schedule_id: number; draw_schedule_time: string; draw_schedule_name: string; is_reventado: boolean; is_megareventado: boolean, comission: string, prohibited_percentage?: number | string, buy?: number | '' | null, buy_first_place?: number | '' | null, enabled?: boolean }>;
-	};
 
 	$effect(() => {
 		const items: Puesto[] = Array.isArray(data?.items) ? data.items : [];
@@ -447,9 +462,6 @@
 		}
 	}
 
-	function handleAssignSorteo() {
-		// TODO
-	}
 </script>
 
 <PuestoModal
@@ -492,142 +504,15 @@
 	</header>
 	<div class="panel-list">
 		{#each puestos as puesto}
-			<div class="panel-card">
-				<div
-					class="panel-toggle"
-					onclick={() => togglePuesto(puesto.id ?? 0)}
-					onkeydown={(e) => e.key === 'Enter' && togglePuesto(puesto.id ?? 0)}
-					role="button"
-					tabindex="0"
-				>
-					<div class="panel-info">
-						<span class="panel-title">{puesto.name}</span>
-						<span class="puesto-location">{puesto.location}</span>
-						<div class="chip-row">
-							<span class="chip chip--muted">{puesto.user_count ?? puesto.users?.length ?? 0} usuarios</span>
-							<span class="chip chip--muted">{puesto.draw_count ?? puesto.sorteos?.length ?? 0} sorteos</span>
-							<span class="chip chip--muted">Prohibidos al {puesto.prohibited_percentage}%</span>
-							{#if puesto.comission !== null && puesto.comission !== undefined}
-								<span class="chip chip--muted">Comisión {Number(puesto.comission).toFixed(0)}%</span>
-							{/if}
-							{#if puesto.buy !== null && puesto.buy !== undefined}
-								<span class="chip chip--muted">Compra al {Number(puesto.buy).toFixed(0)}%</span>
-							{/if}
-							{#if puesto.buy_first_place !== null && puesto.buy_first_place !== undefined}
-								<span class="chip chip--muted">Compra el primero al {Number(puesto.buy_first_place).toFixed(0)}%</span>
-							{/if}
-						</div>
-					</div>
-					<div class="options-buttons">
-						<button class="neutral" onclick={(event) => {event.stopPropagation(); handleEdit(puesto); }}>
-							<PenSolid class="shrink-0 h-4 w-4" />
-						</button>
-						<button class="negative" onclick={(event) => {event.stopPropagation(); handleDelete(puesto); }}>
-							<TrashBinSolid class="shrink-0 h-4 w-4" />
-						</button>
-					</div>
-				</div>
-				{#if expandedPuestos.includes(puesto.id ?? 0)}
-					<div class="panel-content panel-content--filled">
-
-						<div class="subsection column">
-							<div class="sub-subsection">
-								<h3>Usuarios</h3>
-								{#if puesto.users?.length === 0}
-									<p class="empty-state">Sin usuarios asignados.</p>
-								{:else}
-									<div class="table-scroll table-scroll--rows">
-										<table class="mini-table">
-											<thead>
-												<tr>
-													<th>Usuario</th>
-													<th>Nombre</th>
-													<th>Telefono</th>
-													<th>Acciones</th>
-												</tr>
-											</thead>
-											<tbody>
-												{#each puesto.users as user}
-													<tr>
-														<td>{user.username}</td>
-														<td>{user.name}</td>
-														<td>{user.phone}</td>
-														<td>
-															<button
-																class="neutral small"
-																type="button"
-																onclick={(event) => { event.stopPropagation(); handleEditUser(puesto, user); }}
-															>
-																<PenSolid class="shrink-0 h-4 w-4" />
-															</button>
-														</td>
-													</tr>
-												{/each}
-											</tbody>
-										</table>
-									</div>
-								{/if}
-								<button onclick={() => handleCreateUser(puesto)}>
-									Agregar usuario
-								</button>
-							</div>
-
-							<div class="sub-subsection">
-								<h3>Sorteos asociados</h3>
-								{#if puesto.sorteos?.length === 0}
-									<p class="empty-state">Sin sorteos asignados.</p>
-								{:else}
-									<div class="table-scroll table-scroll--rows">
-										<table class="mini-table">
-											<thead>
-												<tr>
-													<th>Sorteo</th>
-													<th>Comisión</th>
-													<th>Prohibidos</th>
-													<th>Compra</th>
-													<th>Compra el primero</th>
-												</tr>
-											</thead>
-											<tbody>
-												{#each puesto.sorteos as sorteo}
-													<tr>
-														<td>{sorteo.draw_name} {sorteo.draw_schedule_name}</td>
-														<td>{Number(sorteo.comission).toFixed(0)}%</td>
-														<td>
-															{#if sorteo.prohibited_percentage !== null && sorteo.prohibited_percentage !== undefined}
-																{Number(sorteo.prohibited_percentage).toFixed(0)}%
-															{:else}
-																N/A
-															{/if}
-														</td>
-														<td>
-															{#if sorteo.buy !== null && sorteo.buy !== undefined}
-																{Number(sorteo.buy).toFixed(0)}%
-															{:else}
-																N/A
-															{/if}
-														</td>
-														<td>
-															{#if sorteo.buy_first_place !== null && sorteo.buy_first_place !== undefined}
-																{Number(sorteo.buy_first_place).toFixed(0)}%
-															{:else}
-																N/A
-															{/if}
-														</td>
-													</tr>
-												{/each}
-											</tbody>
-										</table>
-									</div>
-								{/if}
-								<!-- <button onclick={handleAssignSorteo}>
-									Assignar sorteo
-								</button> -->
-							</div>
-						</div>
-					</div>
-				{/if}
-			</div>
+			<PuestoCard
+				{puesto}
+				expanded={expandedPuestos.includes(puesto.id ?? 0)}
+				onToggle={togglePuesto}
+				onEdit={handleEdit}
+				onDelete={handleDelete}
+				onCreateUser={handleCreateUser}
+				onEditUser={handleEditUser}
+			/>
 		{/each}
 	</div>
 </section>
@@ -636,76 +521,5 @@
 <style>
 	section {
 		gap: 0;
-	}
-
-	.puesto-location {
-		color: rgba(0, 0, 0, 0.6);
-		font-size: 0.9rem;
-	}
-
-	.panel-info {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-	}
-
-	.chip-row {
-		margin-top: 0.5rem;
-	}
-
-	.panel-content--filled {
-		background: #fff;
-		border-top: 1px solid var(--color-border);
-		border-bottom-left-radius: 0.5rem;
-		border-bottom-right-radius: 0.5rem;
-	}
-
-	.subsection {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.subsection h3 {
-		margin: 0;
-		font-size: 1rem;
-	}
-
-	.mini-table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-
-	.mini-table th,
-	.mini-table td {
-		padding: 0.5rem 0.6rem;
-		text-align: left;
-		border-bottom: 1px solid var(--color-border);
-		font-size: 0.9rem;
-	}
-
-	.mini-table th {
-		color: rgba(0, 0, 0, 0.6);
-		font-weight: 600;
-		font-size: 0.8rem;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-
-	.subsection.column {
-		display: flex;
-		flex-direction: row;
-		width: 100%;
-	}
-
-	.sub-subsection {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.sub-subsection button {
-		margin-top: auto;
 	}
 </style>
