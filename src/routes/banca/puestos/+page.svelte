@@ -2,6 +2,10 @@
 	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 	import PuestoModal from '$lib/components/puestos/PuestoModal.svelte';
 	import PuestoCard from '$lib/components/puestos/PuestoCard.svelte';
+	import ProhibitedNumberModal, {
+		type BulkProhibitedAction,
+		type BulkProhibitedFormValue
+	} from '$lib/components/ProhibitedNumberModal.svelte';
 	import UserModal from '../../../lib/components/puestos/UserModal.svelte';
 	import { auth } from '$lib/stores/auth';
 	import { invalidateBancaFilterCache } from '$lib/stores/bancaFilterCache';
@@ -34,7 +38,18 @@
 			buy?: number | '' | null;
 			buy_first_place?: number | '' | null;
 			enabled?: boolean;
+			prohibitedNumbers: ProhibitedNumber[];
 		}>;
+	};
+
+	type ProhibitedNumber = {
+		id: number;
+		number: number;
+		amount: number | string;
+		starter: number | string;
+		can_sell_after_amount: boolean;
+		by_amount: boolean;
+		by_percentage: boolean;
 	};
 
 	let { data } = $props();
@@ -52,6 +67,23 @@
 	let puestoToDelete = $state<Puesto | null>(null);
 	let expandedPuestos = $state<number[]>([]);
 	let puestos = $state<Puesto[]>([]);
+	let showProhibitedModal = $state(false);
+	let prohibited = $state<ProhibitedNumber & { id: number }>({
+		id: -1,
+		number: 0,
+		amount: 0,
+		starter: 0,
+		can_sell_after_amount: true,
+		by_amount: false,
+		by_percentage: true
+	});
+	let prohibitedTarget = $state<{ branchId: number; drawScheduleId: number } | null>(null);
+	let bulkProhibitedActionInProgress = $state(false);
+	let bulkProhibitedAction = $state<BulkProhibitedAction | null>(null);
+	let bulkDrawOptions = $state<Array<{ id: number; label: string }>>([]);
+	let bulkBranchOptions = $derived(
+		puestos.flatMap((puesto) => puesto.id ? [{ id: puesto.id, name: puesto.name }] : [])
+	);
 
 	$effect(() => {
 		const items: Puesto[] = Array.isArray(data?.items) ? data.items : [];
@@ -64,7 +96,10 @@
 			buy: item.buy ?? null,
 			buy_first_place: item.buy_first_place ?? null,
 			comission: item.comission ?? null,
-			sorteos: item.sorteos ?? [],
+			sorteos: (item.sorteos ?? []).map((sorteo) => ({
+				...sorteo,
+				prohibitedNumbers: sorteo.prohibitedNumbers ?? []
+			})),
 		}));
 	});
 
@@ -92,7 +127,14 @@
 				const data = await response.json();
 
 				if (data) {
-					const updatedPuesto = { ...puesto, users: data.usersItems ?? [], sorteos: data.drawItems ?? [] };
+					const updatedPuesto = {
+						...puesto,
+						users: data.usersItems ?? [],
+						sorteos: (data.drawItems ?? []).map((sorteo: Puesto['sorteos'][number]) => ({
+							...sorteo,
+							prohibitedNumbers: sorteo.prohibitedNumbers ?? []
+						}))
+					};
 					puestos = puestos.map((p) => (p.id === puestoId ? updatedPuesto : p));
 				}
 			} catch (error) {
@@ -124,6 +166,371 @@
 	function handleEdit(puesto: Puesto) {
 		selectedPuesto = { ...puesto };
 		showModal = true;
+	}
+
+	function handleAddProhibited(sorteo: { draw_schedule_id: number }) {
+		const branchId = selectedPuesto?.id;
+		if (!branchId) return;
+		bulkProhibitedAction = null;
+		prohibitedTarget = { branchId, drawScheduleId: sorteo.draw_schedule_id };
+		prohibited = {
+			id: -1,
+			number: 0,
+			amount: 0,
+			starter: 0,
+			can_sell_after_amount: true,
+			by_amount: false,
+			by_percentage: true
+		};
+		showProhibitedModal = true;
+	}
+
+	async function fetchPuestoDetails(puestoId: number) {
+		const response = await fetch(`/banca/puestos/${puestoId}/details`);
+		const result = await response.json().catch(() => null);
+		if (!response.ok || !Array.isArray(result?.drawItems)) {
+			throw new Error(result?.error ?? 'No se pudieron cargar los sorteos del puesto.');
+		}
+		const sorteos = result.drawItems.map((sorteo: Puesto['sorteos'][number]) => ({
+			...sorteo,
+			prohibitedNumbers: sorteo.prohibitedNumbers ?? []
+		}));
+		puestos = puestos.map((puesto) => puesto.id === puestoId
+			? { ...puesto, users: result.usersItems ?? puesto.users, sorteos }
+			: puesto
+		);
+		return { puestoId, sorteos };
+	}
+
+	async function loadAllPuestoDetails() {
+		const details = await Promise.all(
+			puestos.filter((puesto): puesto is Puesto & { id: number } => Boolean(puesto.id))
+				.map((puesto) => fetchPuestoDetails(puesto.id))
+		);
+		return details;
+	}
+
+	async function openBulkProhibitedModal(action: BulkProhibitedAction) {
+		bulkProhibitedAction = action;
+		prohibited = {
+			id: -1,
+			number: 0,
+			amount: 0,
+			starter: 0,
+			can_sell_after_amount: true,
+			by_amount: false,
+			by_percentage: true
+		};
+		bulkDrawOptions = [];
+		if (action === 'add-to-draw' || action === 'remove-from-draw') {
+			bulkProhibitedActionInProgress = true;
+			try {
+				const details = await loadAllPuestoDetails();
+				const options = new Map<number, string>();
+				for (const detail of details) {
+					for (const sorteo of detail.sorteos) {
+						if (!options.has(sorteo.draw_schedule_id)) {
+							const time = sorteo.draw_schedule_time ? ` (${sorteo.draw_schedule_time})` : '';
+							options.set(sorteo.draw_schedule_id, `${sorteo.draw_name} ${sorteo.draw_schedule_name}${time}`);
+						}
+					}
+				}
+				bulkDrawOptions = [...options].map(([id, label]) => ({ id, label }));
+				if (bulkDrawOptions.length === 0) {
+					acts.add({ message: 'No hay sorteos disponibles para esta banca.', mode: 'error', lifetime: 4 });
+					bulkProhibitedAction = null;
+					return;
+				}
+			} catch (error) {
+				console.error('Error al cargar los sorteos para la acción masiva:', error);
+				acts.add({
+					message: error instanceof Error ? error.message : 'Error al cargar los sorteos.',
+					mode: 'error',
+					lifetime: 4
+				});
+				bulkProhibitedAction = null;
+				return;
+			} finally {
+				bulkProhibitedActionInProgress = false;
+			}
+		}
+		showProhibitedModal = true;
+	}
+
+	function updateProhibitedNumbers(
+		puestoId: number,
+		drawScheduleId: number,
+		update: (items: ProhibitedNumber[]) => ProhibitedNumber[]
+	) {
+		puestos = puestos.map((puesto) => puesto.id === puestoId
+			? {
+				...puesto,
+				sorteos: puesto.sorteos.map((sorteo) =>
+					sorteo.draw_schedule_id === drawScheduleId
+						? { ...sorteo, prohibitedNumbers: update(sorteo.prohibitedNumbers) }
+						: sorteo
+				)
+			}
+			: puesto
+		);
+	}
+
+	async function handleDeleteProhibited(
+		puestoId: number,
+		sorteo: { draw_schedule_id: number },
+		prohibitedNumber: ProhibitedNumber
+	) {
+		try {
+			const response = await fetch(`/banca/puestos/${puestoId}/prohibited`, {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					scope: 'draw',
+					draw_schedule_id: sorteo.draw_schedule_id,
+					prohibited_id: prohibitedNumber.id,
+					number: prohibitedNumber.number
+				})
+			});
+			const result = await response.json().catch(() => null);
+			if (!response.ok) {
+				throw new Error(result?.detail ?? result?.error ?? 'Error al eliminar el número prohibido.');
+			}
+
+			updateProhibitedNumbers(puestoId, sorteo.draw_schedule_id, (items) =>
+				items.filter((item) => item.id !== prohibitedNumber.id)
+			);
+			acts.add({ message: 'Número prohibido eliminado correctamente.', mode: 'success', lifetime: 3 });
+		} catch (error) {
+			console.error('Error al eliminar número prohibido:', error);
+			acts.add({
+				message: error instanceof Error ? error.message : 'Error al eliminar el número prohibido.',
+				mode: 'error',
+				lifetime: 3
+			});
+		}
+	}
+
+	async function addProhibitedInScope(
+		scope: 'branch' | 'draw',
+		targetId: number,
+		prohibitedNumber: BulkProhibitedFormValue
+	) {
+		const response = await fetch('/banca/puestos/prohibited', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				scope,
+				...(scope === 'branch' ? { branch_id: targetId } : { draw_schedule_id: targetId }),
+				number: prohibitedNumber.number,
+				amount: prohibitedNumber.amount,
+				starter: prohibitedNumber.starter,
+				can_sell_after_amount: prohibitedNumber.can_sell_after_amount,
+				by_amount: prohibitedNumber.by_amount,
+				by_percentage: prohibitedNumber.by_percentage
+			})
+		});
+		const result = await response.json().catch(() => null);
+		if (!response.ok) {
+			throw new Error(result?.detail ?? result?.error ?? 'Error al agregar el número prohibido.');
+		}
+		if (!Array.isArray(result?.items)) {
+			throw new Error('La acción masiva no devolvió los números creados.');
+		}
+
+		const created = result.items.map((item: Record<string, unknown>) => {
+			const id = Number(item.id);
+			const branchId = Number(item.branch_id);
+			const drawScheduleId = Number(item.draw_schedule_id);
+			if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(branchId) || branchId <= 0 ||
+				!Number.isInteger(drawScheduleId) || drawScheduleId <= 0) {
+				throw new Error('Un número creado no devolvió identificadores válidos.');
+			}
+			return {
+				branchId,
+				drawScheduleId,
+				prohibited: {
+					id,
+					number: Number(item.number),
+					amount: Number(item.amount),
+					starter: Number(item.starter),
+					can_sell_after_amount: Boolean(item.can_sell_after_amount),
+					by_amount: Boolean(item.by_amount),
+					by_percentage: Boolean(item.by_percentage)
+				} satisfies ProhibitedNumber
+			};
+		});
+
+		for (const item of created) {
+			updateProhibitedNumbers(item.branchId, item.drawScheduleId, (items) => [
+				...items,
+				item.prohibited
+			]);
+		}
+		return created.length;
+	}
+
+	async function executeBulkProhibitedAction(form: BulkProhibitedFormValue) {
+		if (bulkProhibitedActionInProgress) return;
+		bulkProhibitedActionInProgress = true;
+		try {
+			let added = 0;
+			let removed = 0;
+			let eligible = 0;
+
+			if (form.action === 'add-to-branch' || form.action === 'remove-from-branch') {
+				if (!form.branchId) throw new Error('Selecciona un puesto.');
+				const detail = await fetchPuestoDetails(form.branchId);
+				const prohibitedInBranch = detail.sorteos.flatMap((sorteo) =>
+					sorteo.prohibitedNumbers.filter((item) => Number(item.number) === form.number)
+				);
+
+				if (form.action === 'add-to-branch') {
+					eligible = detail.sorteos.length;
+					added = await addProhibitedInScope('branch', form.branchId, form);
+				} else {
+					eligible = detail.sorteos.length;
+					if (prohibitedInBranch.length > 0) {
+						const response = await fetch('/banca/puestos/prohibited', {
+							method: 'DELETE',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ number: form.number, scope: 'branch', branch_id: form.branchId })
+						});
+						const result = await response.json().catch(() => null);
+						if (!response.ok) {
+							throw new Error(result?.detail ?? result?.error ?? 'Error al eliminar el número prohibido.');
+						}
+						for (const sorteo of detail.sorteos) {
+							updateProhibitedNumbers(form.branchId, sorteo.draw_schedule_id, (items) =>
+								items.filter((item) => Number(item.number) !== form.number)
+							);
+						}
+						removed = prohibitedInBranch.length;
+					}
+				}
+			} else {
+				if (!form.drawScheduleId) throw new Error('Selecciona un sorteo.');
+				const details = await loadAllPuestoDetails();
+				const targets = details.flatMap((detail) =>
+					detail.sorteos
+						.filter((sorteo) => sorteo.draw_schedule_id === form.drawScheduleId)
+						.map((sorteo) => ({ ...detail, sorteo }))
+				);
+				eligible = targets.length;
+
+				for (const target of targets) {
+					const existing = target.sorteo.prohibitedNumbers.filter((item) => Number(item.number) === form.number);
+					if (form.action === 'remove-from-draw') {
+						removed += existing.length;
+					}
+				}
+
+				if (form.action === 'add-to-draw') {
+					added = await addProhibitedInScope('draw', form.drawScheduleId, form);
+				} else if (removed > 0) {
+					const response = await fetch('/banca/puestos/prohibited', {
+						method: 'DELETE',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							number: form.number,
+							scope: 'draw',
+							draw_schedule_id: form.drawScheduleId
+						})
+					});
+					const result = await response.json().catch(() => null);
+					if (!response.ok) {
+						throw new Error(result?.detail ?? result?.error ?? 'Error al eliminar el número prohibido.');
+					}
+					for (const target of targets) {
+						updateProhibitedNumbers(target.puestoId, form.drawScheduleId, (items) =>
+							items.filter((item) => Number(item.number) !== form.number)
+						);
+					}
+				}
+			}
+
+			const message = eligible === 0
+				? form.action === 'add-to-branch'
+					? 'El puesto seleccionado no tiene sorteos asociados.'
+					: form.action === 'remove-from-branch'
+						? 'El número no se encontró en el puesto seleccionado.'
+						: 'No hay puestos asociados al sorteo seleccionado.'
+				: form.action.startsWith('add')
+					? added > 0
+						? `Números agregados con éxito: ${added}.`
+						: 'El número ya estaba prohibido en el alcance seleccionado.'
+					: removed > 0
+						? `Números eliminados con éxito: ${removed}.`
+						: 'El número no estaba prohibido en el alcance seleccionado.';
+			acts.add({ message, mode: eligible === 0 ? 'error' : 'success', lifetime: 5 });
+			showProhibitedModal = false;
+			bulkProhibitedAction = null;
+		} catch (error) {
+			console.error('Error al ejecutar la acción masiva de números prohibidos:', error);
+			acts.add({
+				message: error instanceof Error ? error.message : 'Error al ejecutar la acción sobre números prohibidos.',
+				mode: 'error',
+				lifetime: 5
+			});
+		} finally {
+			bulkProhibitedActionInProgress = false;
+		}
+	}
+
+	function closeBulkProhibitedModal() {
+		if (bulkProhibitedActionInProgress) return;
+		showProhibitedModal = false;
+		bulkProhibitedAction = null;
+	}
+
+	async function saveProhibitedNumber(payload: ProhibitedNumber) {
+		const target = prohibitedTarget;
+		if (!target) return;
+		try {
+			const response = await fetch(`/banca/puestos/${target.branchId}/prohibited`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					draw_schedule_id: target.drawScheduleId,
+					number: Number(payload.number),
+					amount: Number(payload.amount),
+					starter: Number(payload.starter),
+					can_sell_after_amount: payload.can_sell_after_amount,
+					by_amount: payload.by_amount,
+					by_percentage: payload.by_percentage
+				})
+			});
+			const result = await response.json().catch(() => null);
+			if (!response.ok) {
+				acts.add({
+					message: result?.detail ?? result?.error ?? 'Error al agregar el número prohibido.',
+					mode: 'error',
+					lifetime: 3
+				});
+				return;
+			}
+
+			const id = Number(result?.items?.[0]?.id ?? result?.items?.[0]?.NewProhibitedId);
+			if (!Number.isInteger(id) || id <= 0) {
+				throw new Error('The saved prohibited number did not return a valid id.');
+			}
+			const newProhibited = { ...payload, id };
+			puestos = puestos.map((puesto) => puesto.id === target.branchId
+				? {
+					...puesto,
+					sorteos: puesto.sorteos.map((sorteo) =>
+						sorteo.draw_schedule_id === target.drawScheduleId
+							? { ...sorteo, prohibitedNumbers: [...sorteo.prohibitedNumbers, newProhibited] }
+							: sorteo
+					)
+				}
+				: puesto
+			);
+			showProhibitedModal = false;
+			acts.add({ message: 'Número prohibido agregado correctamente.', mode: 'success', lifetime: 3 });
+		} catch (error) {
+			console.error('Error al agregar número prohibido:', error);
+			acts.add({ message: 'Error al agregar el número prohibido.', mode: 'error', lifetime: 3 });
+		}
 	}
 
 	function handleDelete(puesto: Puesto) {
@@ -487,6 +894,19 @@
 	addUser={addUser}
 />
 
+<ProhibitedNumberModal
+	bind:showModal={showProhibitedModal}
+	bind:prohibited
+	title="Agregar número prohibido al sorteo"
+	bulkAction={bulkProhibitedAction}
+	branches={bulkBranchOptions}
+	draws={bulkDrawOptions}
+	busy={bulkProhibitedActionInProgress}
+	handleAddProhibitedNumber={saveProhibitedNumber}
+	handleBulkSubmit={executeBulkProhibitedAction}
+	handleBulkClose={closeBulkProhibitedModal}
+/>
+
 <svelte:head>
 	<title>Puestos</title>
 </svelte:head>
@@ -496,7 +916,7 @@
 	<header class="header-banking">
 		<div>
 			<h1 class="title">Puestos</h1>
-			<p class="subtitle">Gestiona usuarios y sorteos por puesto.</p>
+			<p class="subtitle">Gestiona usuarios, sorteos y números prohibidos de los puestos.</p>
 		</div>
 		<button onclick={openNewPuesto}>
 			Agregar nuevo puesto
@@ -512,8 +932,34 @@
 				onDelete={handleDelete}
 				onCreateUser={handleCreateUser}
 				onEditUser={handleEditUser}
+				onAddProhibited={(sorteo) => {
+					selectedPuesto = puesto;
+					handleAddProhibited(sorteo);
+				}}
+				onDeleteProhibited={(sorteo, prohibitedNumber) =>
+					handleDeleteProhibited(puesto.id ?? 0, sorteo, prohibitedNumber)
+				}
 			/>
 		{/each}
+	</div>
+	<div class="quick-actions-panel" aria-label="Acciones rápidas para números prohibidos">
+		<div class="quick-actions-heading">
+			<h2>Números prohibidos</h2>
+		</div>
+		<div class="quick-actions-buttons">
+			<button class="quick-action" type="button" disabled={bulkProhibitedActionInProgress} onclick={() => openBulkProhibitedModal('add-to-branch')}>
+				Agregar a todos los sorteos de un puesto
+			</button>
+			<button class="quick-action" type="button" disabled={bulkProhibitedActionInProgress} onclick={() => openBulkProhibitedModal('add-to-draw')}>
+				Agregar a todos los puestos de un sorteo
+			</button>
+			<button class="quick-action quick-action--negative" type="button" disabled={bulkProhibitedActionInProgress} onclick={() => openBulkProhibitedModal('remove-from-branch')}>
+				Eliminar de todos los sorteos de un puesto
+			</button>
+			<button class="quick-action quick-action--negative" type="button" disabled={bulkProhibitedActionInProgress} onclick={() => openBulkProhibitedModal('remove-from-draw')}>
+				Eliminar de todos los puestos de un sorteo
+			</button>
+		</div>
 	</div>
 </section>
 {/if}
@@ -521,5 +967,73 @@
 <style>
 	section {
 		gap: 0;
+	}
+
+	.quick-actions-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		width: 100%;
+		padding: 0.75rem 0;
+	}
+
+	.quick-actions-heading {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		width: 100%;
+	}
+
+	.quick-actions-heading::before,
+	.quick-actions-heading::after {
+		flex: 1;
+		border-top: 1px solid var(--color-border);
+		content: '';
+	}
+
+	.quick-actions-heading h2 {
+		margin: 0;
+		font-size: 1rem;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.quick-actions-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+	}
+
+	.quick-actions-buttons .quick-action {
+		display: inline-flex;
+		padding: 0.35rem 0.75rem;
+		background: transparent;
+		color: var(--color-theme-1);
+		font-size: 0.9rem;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.quick-actions-buttons .quick-action:hover {
+		background: transparent;
+		color: #0056b3;
+		text-decoration: underline;
+		transform: none;
+	}
+
+	.quick-actions-buttons .quick-action--negative {
+		color: var(--color-theme-3);
+	}
+
+	.quick-actions-buttons .quick-action--negative:hover {
+		color: var(--color-theme-4);
+	}
+
+	.quick-actions-buttons .quick-action + .quick-action::before {
+		margin-right: 0.75rem;
+		color: var(--color-border);
+		content: '|';
 	}
 </style>

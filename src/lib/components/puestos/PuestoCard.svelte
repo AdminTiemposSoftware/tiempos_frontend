@@ -4,6 +4,15 @@
 	import PuestoUsersTable from './PuestoUsersTable.svelte';
 
 	type PuestoUser = { id?: number; username: string; name: string; phone: string };
+	type ProhibitedNumber = {
+		id: number;
+		number: number;
+		amount: number | string;
+		starter: number | string;
+		can_sell_after_amount: boolean;
+		by_amount: boolean;
+		by_percentage: boolean;
+	};
 	type Puesto = {
 		id?: number;
 		name: string;
@@ -16,12 +25,14 @@
 		draw_count?: number;
 		users: PuestoUser[];
 		sorteos: Array<{
+			draw_schedule_id: number;
 			draw_name: string;
 			draw_schedule_name: string;
 			comission: string;
 			prohibited_percentage?: number | string;
 			buy?: number | '' | null;
 			buy_first_place?: number | '' | null;
+			prohibitedNumbers: ProhibitedNumber[];
 		}>;
 	};
 
@@ -32,7 +43,9 @@
 		onEdit,
 		onDelete,
 		onCreateUser,
-		onEditUser
+		onEditUser,
+		onAddProhibited,
+		onDeleteProhibited
 	}: {
 		puesto: Puesto;
 		expanded: boolean;
@@ -41,6 +54,11 @@
 		onDelete: (puesto: Puesto) => void;
 		onCreateUser: (puesto: Puesto) => void;
 		onEditUser: (puesto: Puesto, user: PuestoUser) => void;
+		onAddProhibited: (sorteo: { draw_schedule_id: number }) => void;
+		onDeleteProhibited: (
+			sorteo: { draw_schedule_id: number },
+			prohibited: ProhibitedNumber
+		) => void;
 	} = $props();
 
 	const puestoId = $derived(puesto.id ?? 0);
@@ -102,7 +120,11 @@
 					onAdd={() => onCreateUser(puesto)}
 					onEdit={(user) => onEditUser(puesto, user)}
 				/>
-				<PuestoDrawsTable sorteos={puesto.sorteos} />
+				<PuestoDrawsTable
+					sorteos={puesto.sorteos}
+					{onAddProhibited}
+					{onDeleteProhibited}
+				/>
 			</div>
 		</div>
 	{/if}

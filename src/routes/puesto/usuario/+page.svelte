@@ -110,6 +110,14 @@
 
 	const formatValue = (value: string | number | null | undefined) =>
 		value === null || value === undefined || value === '' ? 'No disponible' : String(value);
+
+	function prohibitedForSchedule(scheduleId: number) {
+		const items = Array.isArray(data?.prohibitedItems) ? data.prohibitedItems : [];
+		return items
+			.filter((item: { draw_schedule_id?: number }) => Number(item.draw_schedule_id) === scheduleId)
+			.sort((a: { number: number }, b: { number: number }) => Number(a.number) - Number(b.number));
+	}
+
 </script>
 
 <svelte:head>
@@ -128,31 +136,6 @@
 		<h2>{formatValue($auth.user?.branchLocation)}</h2>
 		<p class="label">Porcentaje de prohibidos</p>
 		<h2>{formatValue($auth.user?.prohibitedPercentage)}%</h2>
-	</div>
-
-	<div class="details">
-		<div>
-		</div>
-	</div>
-
-	<div class="prohibited">
-		<div class="subheading">
-			<div>
-				<h3>Números prohibidos</h3>
-			</div>
-		</div>
-
-		{#if data?.prohibitedItems?.length > 0}
-			<div class="number-list">
-			    {#each [...data.prohibitedItems].sort((a, b) => Number(a.number) - Number(b.number)) as item}
-					<span class="prohibited-badge">
-						{formatValue(item.number)}
-					</span>
-				{/each}
-			</div>
-		{:else}
-			<p class="empty">No hay números prohibidos registrados.</p>
-		{/if}
 	</div>
 	</article>
 
@@ -183,6 +166,7 @@
 						</div>
 					</div>
 					{#each draw.schedules as bet (bet.schedule_id)}
+						{@const numbers = prohibitedForSchedule(bet.schedule_id)}
 						<div class="mapped-item">
 							<strong>{formatValue(bet.schedule_name)}</strong>
 							<span>Hora de cierre: {formatValue(bet.schedule_time)}</span>
@@ -194,6 +178,18 @@
 								{/if}
 							</span>
 							<span>Tu comisión: {formatValue(bet.comission)}%</span>
+							<div class="schedule-prohibited">
+								<strong>Números prohibidos</strong>
+								{#if numbers.length > 0}
+									<div class="number-list">
+										{#each numbers as item (item.id)}
+											<span class="prohibited-badge">{formatValue(item.number)}</span>
+										{/each}
+									</div>
+								{:else}
+									<span class="empty">No hay números prohibidos para este sorteo.</span>
+								{/if}
+							</div>
 						</div>
 					{/each}
 				</div>
@@ -230,6 +226,12 @@
 		padding: 1rem;
 		height: 95vh;
 		overflow: hidden;
+	}
+
+	.schedule-prohibited {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
 	}
 
 	.branch-card {
@@ -332,10 +334,6 @@
 	.mapped-item > span {
 		color: rgba(0, 0, 0, 0.6);
 		font-size: 0.9rem;
-	}
-
-	.prohibited {
-	    margin-top: 1rem;
 	}
 
 	.number-list {
