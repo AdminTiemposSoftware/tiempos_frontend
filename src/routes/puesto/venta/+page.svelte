@@ -46,6 +46,7 @@
         can_sell_after_amount: boolean;
         by_amount: boolean;
         by_percentage: boolean;
+        draw_schedule_id: number;
     };
 
     type TicketHeader = {
@@ -212,15 +213,17 @@
 
     $effect(() => {
         const items = Array.isArray(data?.prohibitedItems) ? (data.prohibitedItems as ProhibitedNumber[]) : [];
+        const scheduleId = selectedBet?.schedule_id;
         prohibitedNumbers.set(
-            items.map((item) => ({
+            items.filter((item) => Number(item.draw_schedule_id) === scheduleId).map((item) => ({
                 id: item.id,
                 number: Number(item.number),
                 amount: Number(item.amount),
                 starter: Number(item.starter),
                 can_sell_after_amount: Boolean(item.can_sell_after_amount),
                 by_amount: Boolean(item.by_amount),
-                by_percentage: Boolean(item.by_percentage)
+                by_percentage: Boolean(item.by_percentage),
+                draw_schedule_id: Number(item.draw_schedule_id)
             }))
         );
     });

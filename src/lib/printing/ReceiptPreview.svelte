@@ -2,13 +2,7 @@
     import { onMount, tick } from 'svelte';
     import type { Receipt } from './types';
 
-    let { groupedItems, receipt, details, qrData = $bindable(), onReady = undefined } = $props<{
-        groupedItems: boolean;
-        receipt: Receipt;
-        details?: string;
-        qrData: string;
-        onReady?: () => void;
-    }>();
+    let { groupedItems, receipt, details, qrData = $bindable(), onReady = undefined } = $props();
     let QrCode = $state<any>(null);
 
     onMount(async () => {
