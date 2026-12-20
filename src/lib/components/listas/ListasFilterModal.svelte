@@ -12,6 +12,7 @@
         scheduleBranch = [],
         selectedDrawSchedule = $bindable(),
         selectionMode: selectionModeProp = 'single',
+        singleDrawSchedule = false,
         includeReventado = false,
         selectedReventado = $bindable(false),
         selectedMegareventado = $bindable(false),
@@ -21,6 +22,10 @@
 
     function isMultipleSelection() {
         return (selectionModeProp as SelectionMode) === 'multiple';
+    }
+
+    function isMultipleDrawScheduleSelection() {
+        return isMultipleSelection() && !singleDrawSchedule;
     }
 
     function selectedValues(value: SelectionValue): number[] {
@@ -49,9 +54,14 @@
     }
 
     function isDrawScheduleDisabled(drawScheduleId: number) {
+        const schedules = selectedValues(selectedDrawSchedule);
+        if (singleDrawSchedule && schedules.length > 0 && !schedules.includes(drawScheduleId)) {
+            return true;
+        }
+
         const branches = selectedValues(selectedBranch);
         return branches.length > 0 &&
-            !branches.some((branchId) => hasAssociation(branchId, drawScheduleId));
+            branches.some((branchId) => !hasAssociation(branchId, drawScheduleId));
     }
 
     function isSelected(value: number, selection: SelectionValue) {
@@ -80,6 +90,12 @@
 
     function toggleDrawSchedule(value: number) {
         if (isDrawScheduleDisabled(value)) {
+            return;
+        }
+
+        if (isMultipleSelection() && !isMultipleDrawScheduleSelection()) {
+            const schedules = selectedValues(selectedDrawSchedule);
+            selectedDrawSchedule = schedules.includes(value) ? [] : [value];
             return;
         }
 
@@ -151,7 +167,7 @@
                         onclick={() => toggleDrawSchedule(option.value)}
                     >
                         <input
-                            type={isMultipleSelection() ? 'checkbox' : 'radio'}
+                            type={isMultipleDrawScheduleSelection() ? 'checkbox' : 'radio'}
                             name="sorteo"
                             checked={isSelected(option.value, selectedDrawSchedule)}
                             disabled={isDrawScheduleDisabled(option.value)}

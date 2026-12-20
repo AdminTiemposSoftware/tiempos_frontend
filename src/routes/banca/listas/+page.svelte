@@ -753,6 +753,41 @@
     }
 
     async function fetchMultipleListsToModify() {
+        allowNegative = false;
+
+        if (selectedDrawSchedules.length !== 1) {
+            acts.add({
+                message: 'Seleccione un solo horario.',
+                mode: 'error',
+                lifetime: 3
+            });
+            return;
+        }
+
+        const drawScheduleId = selectedDrawSchedules[0];
+        const scheduleBranch = getBancaFilterData(data ?? {}).scheduleBranch;
+        const hasAssociation = (branchId: number) => scheduleBranch.some((item: {
+            branch_id: number | string;
+            draw_schedule_id: number | string;
+            enabled?: unknown;
+        }) =>
+            Number(item.branch_id) === branchId &&
+            Number(item.draw_schedule_id) === drawScheduleId &&
+            item.enabled !== false &&
+            item.enabled !== 0 &&
+            item.enabled !== '0' &&
+            item.enabled !== 'false'
+        );
+
+        if (selectedBranches.some((branchId) => !hasAssociation(branchId))) {
+            acts.add({
+                message: 'El horario seleccionado no está disponible para todos los puestos.',
+                mode: 'error',
+                lifetime: 3
+            });
+            return;
+        }
+
         try {
             const response = await fetch(`/banca/listas/filtered?date_from=${from}&date_to=${to}&branches=${encodeURIComponent(selectedBranches.join(','))}&draw_schedules=${encodeURIComponent(selectedDrawSchedules.join(','))}`, {
 				method: 'GET',
@@ -854,6 +889,7 @@
     onConfirm={fetchMultipleListsToModify}
     bind:showModal={showModifyMultipleLists}
     selectionMode="multiple"
+    singleDrawSchedule={true}
 />
 
 <ListasFilterModal
@@ -968,7 +1004,10 @@
             Modificar lista
         </button>
         <button
-            onclick={() => {showModifyMultipleLists = true}}
+            onclick={() => {
+                allowNegative = false;
+                showModifyMultipleLists = true;
+            }}
         >
             Recorte
         </button>
