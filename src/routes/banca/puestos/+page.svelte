@@ -56,6 +56,7 @@
 	let showModal = $state(false);
 	let showUserModal = $state(false);
 	let showDeleteModal = $state(false);
+	let showDeleteProhibitedModal = $state(false);
 	let selectedPuesto = $state<Puesto | null>(null);
 	let selectedUser = $state<{ id?: number; username: string; name: string; phone: string; password?: string }>({
 		id: -1,
@@ -78,6 +79,12 @@
 		by_percentage: true
 	});
 	let prohibitedTarget = $state<{ branchId: number; drawScheduleId: number } | null>(null);
+	let prohibitedToDelete = $state<{
+		branchId: number;
+		drawScheduleId: number;
+		prohibited: ProhibitedNumber;
+	} | null>(null);
+	let prohibitedActionInProgress = $state(false);
 	let bulkProhibitedActionInProgress = $state(false);
 	let bulkProhibitedAction = $state<BulkProhibitedAction | null>(null);
 	let bulkDrawOptions = $state<Array<{ id: number; label: string }>>([]);
@@ -185,6 +192,18 @@
 		showProhibitedModal = true;
 	}
 
+	function handleEditProhibited(
+		branchId: number,
+		sorteo: { draw_schedule_id: number },
+		prohibitedNumber: ProhibitedNumber
+	) {
+		if (!branchId) return;
+		bulkProhibitedAction = null;
+		prohibitedTarget = { branchId, drawScheduleId: sorteo.draw_schedule_id };
+		prohibited = { ...prohibitedNumber };
+		showProhibitedModal = true;
+	}
+
 	async function fetchPuestoDetails(puestoId: number) {
 		const response = await fetch(`/banca/puestos/${puestoId}/details`);
 		const result = await response.json().catch(() => null);
@@ -275,20 +294,32 @@
 		);
 	}
 
-	async function handleDeleteProhibited(
+	function handleDeleteProhibited(
 		puestoId: number,
 		sorteo: { draw_schedule_id: number },
 		prohibitedNumber: ProhibitedNumber
 	) {
+		prohibitedToDelete = {
+			branchId: puestoId,
+			drawScheduleId: sorteo.draw_schedule_id,
+			prohibited: prohibitedNumber
+		};
+		showDeleteProhibitedModal = true;
+	}
+
+	async function confirmDeleteProhibited() {
+		const target = prohibitedToDelete;
+		if (!target) return;
+
 		try {
-			const response = await fetch(`/banca/puestos/${puestoId}/prohibited`, {
+			const response = await fetch(`/banca/puestos/${target.branchId}/prohibited`, {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					scope: 'draw',
-					draw_schedule_id: sorteo.draw_schedule_id,
-					prohibited_id: prohibitedNumber.id,
-					number: prohibitedNumber.number
+					draw_schedule_id: target.drawScheduleId,
+					prohibited_id: target.prohibited.id,
+					number: target.prohibited.number
 				})
 			});
 			const result = await response.json().catch(() => null);
@@ -296,8 +327,8 @@
 				throw new Error(result?.detail ?? result?.error ?? 'Error al eliminar el número prohibido.');
 			}
 
-			updateProhibitedNumbers(puestoId, sorteo.draw_schedule_id, (items) =>
-				items.filter((item) => item.id !== prohibitedNumber.id)
+			updateProhibitedNumbers(target.branchId, target.drawScheduleId, (items) =>
+				items.filter((item) => item.id !== target.prohibited.id)
 			);
 			acts.add({ message: 'Número prohibido eliminado correctamente.', mode: 'success', lifetime: 3 });
 		} catch (error) {
@@ -484,7 +515,8 @@
 
 	async function saveProhibitedNumber(payload: ProhibitedNumber) {
 		const target = prohibitedTarget;
-		if (!target) return;
+		if (!target || prohibitedActionInProgress) return;
+		prohibitedActionInProgress = true;
 		try {
 			const response = await fetch(`/banca/puestos/${target.branchId}/prohibited`, {
 				method: 'POST',
@@ -530,6 +562,60 @@
 		} catch (error) {
 			console.error('Error al agregar número prohibido:', error);
 			acts.add({ message: 'Error al agregar el número prohibido.', mode: 'error', lifetime: 3 });
+		} finally {
+			prohibitedActionInProgress = false;
+		}
+	}
+
+	async function updateProhibitedNumber(payload: ProhibitedNumber) {
+		const target = prohibitedTarget;
+		if (!target || payload.id <= 0 || prohibitedActionInProgress) return;
+		prohibitedActionInProgress = true;
+		try {
+			const response = await fetch(`/banca/puestos/${target.branchId}/prohibited`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					id: payload.id,
+					number: Number(payload.number),
+					amount: Number(payload.amount),
+					starter: Number(payload.starter),
+					can_sell_after_amount: payload.can_sell_after_amount,
+					by_amount: payload.by_amount,
+					by_percentage: payload.by_percentage
+				})
+			});
+			const result = await response.json().catch(() => null);
+			if (!response.ok) {
+				throw new Error(result?.detail ?? result?.error ?? 'Error al actualizar el número prohibido.');
+			}
+
+			updateProhibitedNumbers(target.branchId, target.drawScheduleId, (items) =>
+				items.map((item) =>
+					item.id === payload.id
+						? {
+							...item,
+							number: Number(payload.number),
+							amount: Number(payload.amount),
+							starter: Number(payload.starter),
+							can_sell_after_amount: payload.can_sell_after_amount,
+							by_amount: payload.by_amount,
+							by_percentage: payload.by_percentage
+						}
+						: item
+				)
+			);
+			showProhibitedModal = false;
+			acts.add({ message: 'Número prohibido actualizado correctamente.', mode: 'success', lifetime: 3 });
+		} catch (error) {
+			console.error('Error al actualizar número prohibido:', error);
+			acts.add({
+				message: error instanceof Error ? error.message : 'Error al actualizar el número prohibido.',
+				mode: 'error',
+				lifetime: 3
+			});
+		} finally {
+			prohibitedActionInProgress = false;
 		}
 	}
 
@@ -887,6 +973,18 @@
 	confirm={handleConfirmDelete}
 />
 
+<ConfirmModal
+	bind:showModal={showDeleteProhibitedModal}
+	message={
+		prohibitedToDelete
+			? `¿Estás seguro de eliminar el número ${String(prohibitedToDelete.prohibited.number).padStart(2, '0')} de este sorteo?`
+			: '¿Estás seguro de eliminar este número prohibido?'
+	}
+	confirmText="Eliminar"
+	cancelText="Cancelar"
+	confirm={confirmDeleteProhibited}
+/>
+
 <UserModal
 	bind:showModal={showUserModal}
 	bind:user={selectedUser}
@@ -897,12 +995,13 @@
 <ProhibitedNumberModal
 	bind:showModal={showProhibitedModal}
 	bind:prohibited
-	title="Agregar número prohibido al sorteo"
+	title={prohibited.id === -1 ? 'Agregar número prohibido al sorteo' : 'Editar número prohibido'}
 	bulkAction={bulkProhibitedAction}
 	branches={bulkBranchOptions}
 	draws={bulkDrawOptions}
-	busy={bulkProhibitedActionInProgress}
+	busy={bulkProhibitedActionInProgress || prohibitedActionInProgress}
 	handleAddProhibitedNumber={saveProhibitedNumber}
+	handleUpdateProhibitedNumber={updateProhibitedNumber}
 	handleBulkSubmit={executeBulkProhibitedAction}
 	handleBulkClose={closeBulkProhibitedModal}
 />
@@ -936,6 +1035,9 @@
 					selectedPuesto = puesto;
 					handleAddProhibited(sorteo);
 				}}
+				onEditProhibited={(sorteo, prohibitedNumber) =>
+					handleEditProhibited(puesto.id ?? 0, sorteo, prohibitedNumber)
+				}
 				onDeleteProhibited={(sorteo, prohibitedNumber) =>
 					handleDeleteProhibited(puesto.id ?? 0, sorteo, prohibitedNumber)
 				}

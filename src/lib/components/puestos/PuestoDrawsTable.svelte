@@ -23,10 +23,12 @@
 	let {
 		sorteos,
 		onAddProhibited,
+		onEditProhibited,
 		onDeleteProhibited
 	}: {
 		sorteos: PuestoSorteo[];
 		onAddProhibited: (sorteo: PuestoSorteo) => void;
+		onEditProhibited: (sorteo: PuestoSorteo, prohibited: ProhibitedNumber) => void;
 		onDeleteProhibited: (sorteo: PuestoSorteo, prohibited: ProhibitedNumber) => void;
 	} = $props();
 </script>
@@ -42,8 +44,8 @@
 					<tr>
 						<th>Sorteo</th>
 						<th>Comisión</th>
-						<th>Prohibidos</th>
-						<th>Prohibited Numbers</th>
+						<th>(%) Prohibidos</th>
+						<th>Numberos prohibidos</th>
 						<th>Compra</th>
 						<th>Compra el primero</th>
 					</tr>
@@ -59,7 +61,15 @@
 									{#if sorteo.prohibitedNumbers?.length}
 										{#each sorteo.prohibitedNumbers as prohibited (prohibited.id)}
 											<div class="prohibited-number">
-												<span>{String(prohibited.number).padStart(2, '0')}</span>
+												<button
+													type="button"
+													class="edit-prohibited"
+													aria-label={`Editar número prohibido ${String(prohibited.number).padStart(2, '0')}`}
+													title="Editar número prohibido"
+													onclick={() => onEditProhibited(sorteo, prohibited)}
+												>
+													{String(prohibited.number).padStart(2, '0')}
+												</button>
 												<button
 													type="button"
 													class="remove-prohibited"
@@ -129,37 +139,54 @@
 		letter-spacing: 0.05em;
 	}
 
-	.prohibited-cell,
-	.prohibited-number {
+	.prohibited-cell {
 		display: flex;
-		align-items: center;
 		gap: 0.4rem;
+		align-items: center;
 		flex-wrap: wrap;
 	}
 
 	.prohibited-number {
-		position: relative;
+		display: flex;
+		align-items: stretch;
 		border: 1px solid var(--color-border);
-		border-radius: 0.4rem;
-		padding: 0.15rem 1.15rem 0.15rem 0.35rem;
+		overflow: hidden;
+	}
+
+	.edit-prohibited {
+		display: flex;
+		flex: 1 1 auto;
+		align-items: center;
+		border: 0;
+		padding: 0.2rem 0.4rem;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+		font: inherit;
+	}
+
+	.edit-prohibited:hover {
+		text-decoration: underline;
 	}
 
 	.remove-prohibited {
-		position: absolute;
-		top: 50%;
-		right: 0.15rem;
 		display: grid;
-		width: 1rem;
-		height: 1rem;
+		flex: 0 0 1.5rem;
+		width: 1.5rem;
+		min-height: 1.5rem;
 		padding: 0;
 		place-items: center;
-		transform: translateY(-50%);
-		opacity: 0;
+		border: 0;
+		border-left: 1px solid var(--color-border);
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+		opacity: 0.7;
 		line-height: 1;
 	}
 
-	.prohibited-number:hover .remove-prohibited,
-	.prohibited-number:focus-within .remove-prohibited {
+	.remove-prohibited:hover,
+	.remove-prohibited:focus-visible {
 		opacity: 1;
 	}
 
