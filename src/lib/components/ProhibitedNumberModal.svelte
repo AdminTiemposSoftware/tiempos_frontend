@@ -139,7 +139,7 @@
 		};
 	}
 
-	function handleSubmit() {
+	async function handleSubmit() {
 		const number = Number(numberInputValue);
 		const amount = Number(prohibited.amount);
 		const starter = Number(prohibited.starter);
@@ -151,7 +151,7 @@
 		if (bulkAction !== null) {
 			if (needsBranch && branchId === '') return;
 			if (needsDraw && drawScheduleId === '') return;
-			void handleBulkSubmit?.({
+			await handleBulkSubmit?.({
 				action: bulkAction,
 				number,
 				amount: prohibited.by_amount ? amount : 0,
@@ -168,11 +168,10 @@
 		try {
 			const submitted = { ...prohibited };
 			if (prohibited.id === -1) {
-				void handleAddProhibitedNumber?.(submitted);
+				await handleAddProhibitedNumber?.(submitted);
 			} else {
-				void handleUpdateProhibitedNumber?.(submitted);
+				await handleUpdateProhibitedNumber?.(submitted);
 			}
-			resetProhibited();
 		} catch (error) {
 			console.error('Error al confirmar número prohibido:', error);
 		}

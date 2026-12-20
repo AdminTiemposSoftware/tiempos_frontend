@@ -45,6 +45,7 @@
 		onCreateUser,
 		onEditUser,
 		onAddProhibited,
+		onEditProhibited,
 		onDeleteProhibited
 	}: {
 		puesto: Puesto;
@@ -55,6 +56,10 @@
 		onCreateUser: (puesto: Puesto) => void;
 		onEditUser: (puesto: Puesto, user: PuestoUser) => void;
 		onAddProhibited: (sorteo: { draw_schedule_id: number }) => void;
+		onEditProhibited: (
+			sorteo: { draw_schedule_id: number },
+			prohibited: ProhibitedNumber
+		) => void;
 		onDeleteProhibited: (
 			sorteo: { draw_schedule_id: number },
 			prohibited: ProhibitedNumber
@@ -123,6 +128,7 @@
 				<PuestoDrawsTable
 					sorteos={puesto.sorteos}
 					{onAddProhibited}
+					{onEditProhibited}
 					{onDeleteProhibited}
 				/>
 			</div>
