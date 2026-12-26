@@ -38,6 +38,7 @@
     let lastTicketsRef = tickets;
     let showDeleteConfirm = $state(false);
     let ticketToDelete = $state<Ticket | null>(null);
+    let soldNumbersForTicketToDelete = $state<Record<string, number>>({});
     let selectedTicket = $state<Ticket | null>(null);
     let soldNumbersForSelectedTicket = $state<Record<string, number>>({});
     let selectedAmountNamesForTicket = $state<Record<string, string | null>>({});
@@ -77,7 +78,8 @@
 
     async function handleDelete(ticket: Ticket) {
         ticketToDelete = ticket;
-        soldNumbersForSelectedTicket = getSoldNumbersForTicket(ticket.id);
+        soldNumbersForTicketToDelete = getSoldNumbersForTicket(ticket.id);
+        soldNumbersForSelectedTicket = soldNumbersForTicketToDelete;
         selectedAmountNamesForTicket = getSoldAmountNamesForTicket(ticket.id);
         soldEntriesForSelectedTicket = getSoldEntriesForTicket(ticket.id);
         showDeleteConfirm = true;
@@ -129,9 +131,11 @@
 
     async function confirmDelete() {
         if (!ticketToDelete) return;
+        const ticket = ticketToDelete;
+        const soldNumbers = soldNumbersForTicketToDelete;
 
         try {
-            const response = await fetch(`/puesto/venta/tickets/${ticketToDelete.serial}`, { method: 'DELETE', });
+            const response = await fetch(`/puesto/venta/tickets/${ticket.serial}`, { method: 'DELETE', });
             if (!response.ok) {
                 acts.add({
                     message: "Error al eliminar el tiquete.",
@@ -142,20 +146,22 @@
             }
 
             tickets = tickets.map(item =>
-                item.id === ticketToDelete?.id
+                item.id === ticket.id
                     ? { ...item, status: false }
                     : item
             );
-            if (ticketToDelete.date === today) {
+            if (ticket.date === today) {
                 sellingMatrix.update((matrix) => {
-                    for (const [number, price] of Object.entries(soldNumbersForSelectedTicket)) {
-                        matrix[number] = (matrix[number] || 0) - price;
+                    for (const [number, amount] of Object.entries(soldNumbers)) {
+                        const matrixNumber = Number(number);
+                        matrix[matrixNumber] = (matrix[matrixNumber] || 0) - amount;
                     }
                     return matrix;
                 });
-                total.update((n) => n - Object.values(soldNumbersForSelectedTicket).reduce((sum, item) => sum + item, 0));
+                total.update((n) => n - Object.values(soldNumbers).reduce((sum, amount) => sum + amount, 0));
             }
             ticketToDelete = null;
+            soldNumbersForTicketToDelete = {};
         } catch (error) {
             acts.add({
                 message: "Error al eliminar el tiquete.",
