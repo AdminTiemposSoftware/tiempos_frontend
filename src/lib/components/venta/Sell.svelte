@@ -280,8 +280,12 @@
     }
 
     function hasProhibitedNumbers(soldSnapshot: Record<string, number>) {
+        const getSnapshotAmount = (number: number) => {
+            const key = String(Number(number));
+            return soldSnapshot[key] ?? soldSnapshot[key.padStart(2, '0')];
+        };
         const prohibitedInSold = $prohibitedNumbers.filter( (p) =>
-            soldSnapshot[p.number] !== undefined && p.can_sell_after_amount === false
+            getSnapshotAmount(p.number) !== undefined && p.can_sell_after_amount === false
         );
         if (prohibitedInSold.length === 0) return false;
 
@@ -291,8 +295,10 @@
         const exceededNumbersByAmount = prohibitedInSold.filter((p) => {
             if (!p.by_amount) return false;
 
-            const currentAmount = matching[p.number];
-            return currentAmount >= p.amount;
+            const currentAmount = matching[p.number] ?? 0;
+            const newAmount = getSnapshotAmount(p.number) ?? 0;
+
+            return currentAmount + newAmount > p.amount;
         });
 
         let message = '';
@@ -316,8 +322,10 @@
         const exceedsNumbersByPercentage = prohibitedInSold.filter((p) => {
             if (!p.by_percentage) return false;
 
-            const currentAmount = matching[p.number];
-            return currentAmount >= percentageLimit && currentAmount >= p.starter;
+            const currentAmount = matching[p.number] ?? 0;
+            const newAmount = getSnapshotAmount(p.number) ?? 0;
+            const projectedAmount = currentAmount + newAmount;
+            return projectedAmount > p.starter && projectedAmount > percentageLimit;
         });
 
         if (exceedsNumbersByPercentage.length > 0) {
@@ -405,10 +413,12 @@
             if (selectedDate === today) {
                 sellingMatrix.update((matrix) => {
                     for (const [number, price] of Object.entries(soldSnapshot)) {
-                        matrix[number] = (matrix[number] || 0) + price;
+                        const matrixNumber = Number(number);
+                        matrix[matrixNumber] = (matrix[matrixNumber] || 0) + price;
                     }
                     for (const entry of namedSoldEntriesSnapshot) {
-                        matrix[entry.number] = (matrix[entry.number] || 0) + entry.amount;
+                        const matrixNumber = Number(entry.number);
+                        matrix[matrixNumber] = (matrix[matrixNumber] || 0) + entry.amount;
                     }
                     return matrix;
                 });
