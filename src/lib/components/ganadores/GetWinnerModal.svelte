@@ -45,7 +45,8 @@
             .map((item) => ({
                 number: String(item.number).padStart(2, '0'),
                 amount: Number(item.amount) || 0,
-                amount_name: item.amount_name ?? null
+                amount_name: item.amount_name ?? null,
+                is_reventado: item.is_reventado
             }));
 
         const total = numbers.reduce((sum, item) => sum + item.amount, 0);

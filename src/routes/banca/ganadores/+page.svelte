@@ -2,7 +2,7 @@
 	import { acts } from '@tadashi/svelte-notification'
     import { auth } from '$lib/stores/auth';
     import { PenSolid, TrashBinSolid } from 'flowbite-svelte-icons';
-    import { goto } from '$app/navigation';
+    import { goto, invalidateAll } from '$app/navigation';
     import ConfirmModal from '$lib/components/ConfirmModal.svelte';
     import SelectModal from '$lib/components/SelectModal.svelte';
     import WinnerTicketList from '../../../lib/components/ganadores/WinnerTicketList.svelte';
@@ -27,6 +27,9 @@
     let winners = $state<Winner[]>([]);
     let editingWinner = $state<Record<number, number | null>>({});
     let assignedWinner = $state<Record<number, boolean>>({});
+    // Red selects the Reventado outcome; the bonus winner records that outcome.
+    type BallColor = 'white' | 'red';
+    let winnerBallColors = $state<Record<number, BallColor | null>>({});
     let editingMultiplierMode = $state<Record<number, boolean>>({});
     let originalMultiplier = $state<Record<number, number>>({});
     let editingMultiplier = $state<Record<number, number>>({});
@@ -55,9 +58,7 @@
         date: string;
         details: string;
         paid_by: string;
-        amount: number;
         branch_name: string;
-        number: number;
         draw_name: string;
         draw_schedule_name: string;
         enabled: boolean;
@@ -66,6 +67,12 @@
         multiplier: number;
         numbersSold: Record<number, number>;
         amountNames: Record<number, string | null>;
+        entries: Array<{
+            number: string;
+            amount: number;
+            amount_name: string | null;
+            is_reventado: boolean;
+        }>;
         numberFlags: Record<number, {
             is_reventado: boolean;
             is_megareventado: boolean;
@@ -126,6 +133,16 @@
             acc[item.position_id] = item.winner_number;
             return acc;
         }, {});
+        winnerBallColors = items.reduce((acc: Record<number, BallColor | null>, item: any) => {
+            const bonus = items.find((candidate: any) =>
+                candidate.schedule_id === item.schedule_id &&
+                candidate.date === item.date && candidate.position_number === 2 &&
+                candidate.winner_number !== null
+            );
+            acc[item.position_id] = bonus ? 'red' :
+                item.position_number === 1 && item.winner_number !== null ? 'white' : null;
+            return acc;
+        }, {});
         assignedWinner = items.reduce((acc: Record<number, boolean>, item: any) => {
             acc[item.position_id] = item.winner_number !== null;
             return acc;
@@ -148,6 +165,8 @@
     });
 
     async function requestAssignWinner(winnerToAssign: Winner) {
+        if (winnerToAssign.position_number !== 1) return;
+        if (!hasBallSelection(winnerToAssign)) return;
         const numberToAssign = editingWinner[winnerToAssign.position_id];
         if (numberToAssign === undefined || numberToAssign === null) {
             acts.add({
@@ -167,7 +186,9 @@
                 body: JSON.stringify({
                     position_id: winnerToAssign.position_id,
                     number: numberToAssign,
-                    date: winnerToAssign.date
+                    date: winnerToAssign.date,
+                    is_reventado: winnerToAssign.draw_is_reventado &&
+                        winnerBallColors[winnerToAssign.position_id] === 'red'
                 })
             });
             if (!response.ok) {
@@ -187,6 +208,8 @@
                 return winner;
             });
             assignedWinner[winnerToAssign.position_id] = true;
+            await invalidateAll();
+            await fetchWinnerTickets();
 
             acts.add({
                 message: 'Ganador asignado correctamente.',
@@ -203,6 +226,8 @@
     }
 
     function confirmAssignWinner(winner: Winner) {
+        if (winner.position_number !== 1) return;
+        if (!hasBallSelection(winner)) return;
         const numberToAssign = editingWinner[winner.position_id];
 
         if (
@@ -222,6 +247,10 @@
 
         winnerToAssign = winner;
         showAssignWinnerModal = true;
+    }
+
+    function hasBallSelection(winner: Winner): boolean {
+        return !winner.draw_is_reventado || Boolean(winnerBallColors[winner.position_id]);
     }
 
     function confirmDeleteWinner(winner: Winner) {
@@ -440,6 +469,7 @@
                         multiplier: Number(item.position_multiplier ?? 0),
                         numbersSold: initialNumbersSold,
                         amountNames: {},
+                        entries: [],
                         numberFlags: {},
                         paid: Boolean(item.paid),
                         paid_by: String(item.paid_by ?? ''),
@@ -457,11 +487,18 @@
                 }
 
                 if (number !== null && Number.isFinite(number) && Number.isFinite(amount)) {
+                    const isReventado = item.is_reventado === true || Number(item.is_reventado) === 1;
                     ticket.numbersSold[number] = (ticket.numbersSold[number] ?? 0) + amount;
                     ticket.amountNames[number] = item.amount_name ?? null;
+                    ticket.entries.push({
+                        number: String(number).padStart(2, '0'),
+                        amount,
+                        amount_name: item.amount_name ?? null,
+                        is_reventado: isReventado
+                    });
                     ticket.numberFlags[number] = {
-                        is_reventado: Boolean(item.is_reventado),
-                        is_megareventado: Boolean(item.is_megareventado)
+                        is_reventado: isReventado,
+                        is_megareventado: item.is_megareventado === true || Number(item.is_megareventado) === 1
                     };
                     ticket.total += amount;
                 }
@@ -518,6 +555,7 @@
 
             assignedWinner[winnerToDelete.position_id] = false;
             editingWinner[winnerToDelete.position_id] = null;
+            winnerBallColors[winnerToDelete.position_id] = null;
         } catch (error) {
             acts.add({
                 message: 'Error al eliminar el ganador.',
@@ -551,11 +589,10 @@
                     <th>Sorteo</th>
                     <th>Multiplicador</th>
                     <th>Ganador</th>
-                    <!-- <th>Cayó bola</th> TODO -->
                 </tr>
             </thead>
             <tbody>
-            {#each winners as winner}
+            {#each winners.filter((winner) => winner.position_number !== 2) as winner}
                 <tr>
                 <td>{winner.draw_schedule_name} {winner.position_number === 2 ? "reventado" : ""} {winner.position_number === 3 ? "megareventado" : ""} ({winner.schedule_time})</td>
                 <td>
@@ -596,7 +633,19 @@
                 </td>
                 <td>
                     <div class="horizontal-cell">
-                        {#if winner.position_multiplier !== null && canAssignWinner(winner)}
+                        {#if winner.position_number !== 1}
+                            <span>{winner.winner_number ?? 'Sin ganador'}</span>
+                            <span>Gestionado por el sistema</span>
+                            {#if winner.winner_id}
+                                <button
+                                    class="negative"
+                                    aria-label="Eliminar ganador"
+                                    onclick={() => confirmDeleteWinner(winner)}
+                                >
+                                    <TrashBinSolid class="shrink-0 h-4 w-4" />
+                                </button>
+                            {/if}
+                        {:else if winner.position_multiplier !== null && canAssignWinner(winner)}
                             <input
                                 type="number"
                                 aria-label={`Número ganador de ${winner.draw_schedule_name}`}
@@ -610,11 +659,37 @@
                                 disabled={assignedWinner[winner.position_id]}
                                 class="winner-input"
                             />
+                            {#if winner.draw_is_reventado}
+                                {#if !assignedWinner[winner.position_id]}
+                                    <div class="ball-selector" role="group" aria-label={`Color de bola de ${winner.draw_schedule_name}`}>
+                                        {#each ['white', 'red'] as color}
+                                            <button
+                                                type="button"
+                                                class="ball-option"
+                                                aria-label={color === 'white' ? 'Bola blanca: normal' : 'Bola roja: Reventado'}
+                                                class:chosen={winnerBallColors[winner.position_id] === color}
+                                                aria-pressed={winnerBallColors[winner.position_id] === color}
+                                                onclick={() => winnerBallColors[winner.position_id] = color as BallColor}
+                                            >
+                                                <span class="ball-dot" class:red={color === 'red'} aria-hidden="true"></span>
+                                            </button>
+                                        {/each}
+                                    </div>
+                                {:else}
+                                    <span class="ball-result" role="img" aria-label={winnerBallColors[winner.position_id] === 'red' ? 'Bola roja: Reventado' : winnerBallColors[winner.position_id] === 'white' ? 'Bola blanca: normal' : 'Color sin registrar'}>
+                                        {#if winnerBallColors[winner.position_id]}
+                                            <span class="ball-dot" class:red={winnerBallColors[winner.position_id] === 'red'} aria-hidden="true"></span>
+                                        {:else}
+                                            Color sin registrar
+                                        {/if}
+                                    </span>
+                                {/if}
+                            {/if}
                             {#if !assignedWinner[winner.position_id]}
                                 <button
                                     aria-label="Asignar ganador"
                                     onclick={() => confirmAssignWinner(winner)}
-                                    disabled={editingWinner[winner.position_id] === undefined || editingWinner[winner.position_id] === null}
+                                    disabled={editingWinner[winner.position_id] === undefined || editingWinner[winner.position_id] === null || !hasBallSelection(winner)}
                                 >
                                     ✓
                                 </button>
@@ -696,7 +771,7 @@
 <ConfirmModal
     bind:showModal={showAssignWinnerModal}
     message={winnerToAssign
-        ? `¿Está seguro de asignar el número ${editingWinner[winnerToAssign.position_id]} como ganador?`
+        ? `¿Está seguro de asignar el número ${editingWinner[winnerToAssign.position_id]} como ganador${winnerToAssign.draw_is_reventado ? (winnerBallColors[winnerToAssign.position_id] === 'red' ? ' con bola roja (reventado)' : ' con bola blanca (normal)') : ''}?`
         : '¿Está seguro de asignar este ganador?'}
     confirmText="Asignar"
     confirm={() => winnerToAssign && requestAssignWinner(winnerToAssign)}
@@ -785,7 +860,46 @@
     .horizontal-cell {
         display: flex;
         gap: 0.5rem;
+        flex-wrap: wrap;
+        align-items: center;
     }
+
+    .ball-selector, .ball-result {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .ball-option {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        min-height: 44px;
+        padding: 0.5rem 0.65rem;
+        border: 2px solid #cbd5e1;
+        border-radius: 0.5rem;
+        background: #fff;
+        color: #1e293b;
+        font-size: 0.8rem;
+        cursor: pointer;
+    }
+
+    .ball-option:hover { background: #f1f5f9; }
+    .ball-option.chosen { border-color: #334155; background: #e2e8f0; }
+    .ball-option:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .ball-dot {
+        display: inline-block;
+        width: 1rem;
+        height: 1rem;
+        flex-shrink: 0;
+        border-radius: 50%;
+        border: 1px solid #64748b;
+        background: white;
+    }
+    .ball-dot.red { background: #dc2626; border-color: #b91c1c; }
+    .ball-result { font-size: 0.8rem; color: #475569; }
 
     .ball {
         width: 2.5rem;

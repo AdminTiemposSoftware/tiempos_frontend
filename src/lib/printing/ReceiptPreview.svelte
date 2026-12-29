@@ -2,13 +2,19 @@
     import { onMount, tick } from 'svelte';
     import type { Receipt } from './types';
 
-    let { groupedItems, receipt, details, qrData = $bindable(), onReady = undefined } = $props<{
-        groupedItems: boolean;
+    let {
+        groupedItems,
+        receipt,
+        details,
+        qrData = $bindable(),
+        onReady = undefined
+    }: {
+        groupedItems?: boolean;
         receipt: Receipt;
         details?: string;
-        qrData: string;
+        qrData?: string;
         onReady?: () => void;
-    }>();
+    } = $props();
     let QrCode = $state<any>(null);
 
     onMount(async () => {
@@ -25,33 +31,62 @@
         onReady?.();
     });
 
-    const lines = $derived.by(() => {
+    const receiptSections = $derived.by(() => {
         const sourceItems = receipt.numbers ?? [];
-        const groups = new Map<string, {
+        const isReventado = (item: (typeof sourceItems)[number]) =>
+            item.is_reventado === true || Number(item.is_reventado) === 1;
+        const normalItems = sourceItems.filter((item) => !isReventado(item));
+        const reventadoItems = sourceItems.filter(isReventado);
+        const usedNormalItems = new Set<(typeof sourceItems)[number]>();
+        const reventadoRows = reventadoItems.flatMap((reventadoItem) => {
+            const normalItem = normalItems.find((item) =>
+                !usedNormalItems.has(item)
+                && String(item.number) === String(reventadoItem.number)
+                && item.amount_name === reventadoItem.amount_name
+            );
+            if (normalItem) usedNormalItems.add(normalItem);
+
+            return [
+                ...(normalItem ? [{
+                    number: String(normalItem.number),
+                    amount: normalItem.amount,
+                    amount_name: normalItem.amount_name,
+                    is_reventado: false
+                }] : []),
+                {
+                    number: String(reventadoItem.number),
+                    amount: reventadoItem.amount,
+                    amount_name: reventadoItem.amount_name,
+                    is_reventado: true
+                }
+            ];
+        });
+
+        const normalGroups = new Map<string, {
             numbers: string[];
             amount: string | number;
             amount_name?: string | null;
         }>();
-
-        for (const [index, item] of sourceItems.entries()) {
+        for (const [index, item] of normalItems.filter((item) => !usedNormalItems.has(item)).entries()) {
             const key = item.amount_name
                 ? `named:${index}`
-                : `unnamed:${item.amount}`;
-            const current = groups.get(key);
-
+                : `normal:${item.amount}`;
+            const current = normalGroups.get(key);
             if (current) {
                 current.numbers.push(String(item.number));
-                continue;
+            } else {
+                normalGroups.set(key, {
+                    numbers: [String(item.number)],
+                    amount: item.amount,
+                    amount_name: item.amount_name
+                });
             }
-
-            groups.set(key, {
-                numbers: [String(item.number)],
-                amount: item.amount,
-                amount_name: item.amount_name,
-            });
         }
 
-        return Array.from(groups.values());
+        return {
+            normal: Array.from(normalGroups.values()),
+            reventado: reventadoRows
+        };
     });
 
     function chunk<T>(items: T[], size: number): T[][] {
@@ -81,7 +116,7 @@
     {/if}
     <span class="space"> </span>
 
-    <div class="line">
+    <div class="line header">
         <span class="amount">Monto</span>
         <span class="separator" aria-hidden="true"></span>
         <span class="numbers">Numero</span>
@@ -89,7 +124,7 @@
 
     <hr>
 
-    {#each lines as item}
+    {#each receiptSections.normal as item}
         <div class="line">
             <span class="amount v">
                 {item.amount_name || `₡${item.amount}`}
@@ -102,6 +137,25 @@
                     {#if i > 0}<br>{/if}
                     {numbers.join(' x ')}
                 {/each}
+            </span>
+        </div>
+    {/each}
+
+    {#if receiptSections.normal.length > 0 && receiptSections.reventado.length > 0}
+        <hr class="reventado-divider">
+    {/if}
+
+    {#each receiptSections.reventado as item}
+        <div class="line">
+            <span class="amount v">
+                {item.amount_name || `₡${item.amount}`}
+            </span>
+
+            <span class="separator" aria-hidden="true"></span>
+
+            <span class="numbers">
+                {item.number}
+                {#if item.is_reventado}<span> (Reventado)</span>{/if}
             </span>
         </div>
     {/each}
@@ -165,6 +219,7 @@
 .line.header {
     justify-content: start;
 }
+
 .header span:first-child {
     width: 4.5rem;
     margin-right: 0.5rem;
@@ -205,6 +260,12 @@
 .amount.v {
     width: 20mm ;
     overflow-wrap: break-word;
+}
+
+.reventado-divider {
+    border: 0;
+    border-top: 1px dashed currentColor;
+    margin: 0.4rem 0;
 }
 
 </style>

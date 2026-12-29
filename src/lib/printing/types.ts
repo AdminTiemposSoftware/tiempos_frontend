@@ -2,6 +2,7 @@ export interface TicketPrintNumber {
     number: string;
     amount: number;
     amount_name?: string | null;
+    is_reventado?: boolean | number;
 }
 
 export interface TicketPrintData {

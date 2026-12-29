@@ -25,8 +25,8 @@
 		number?: number | string | null;
 		amount?: number | string | null;
 		amount_name?: string | null;
-		is_reventado?: boolean;
-		is_megareventado?: boolean;
+		is_reventado?: boolean | number;
+		is_megareventado?: boolean | number;
 	};
 
 	type SortKey = 'ticket' | 'sale' | 'location' | 'seller' | 'status' | 'deletedBy';
@@ -65,19 +65,16 @@
 
 	function handleView(ticket: Ticket) {
 		const numbers = ticket === databaseTicket ? databaseTicketNumbers : ticketNumbers;
+		const ticketEntries = numbers.filter((item) =>
+			item.ticket_header_serial === ticket.serial
+			&& item.number != null
+			&& Number.isFinite(Number(item.number))
+		);
 		const numbersSold: Record<number, number> = {};
 		const amountNames: Record<number, string | null> = {};
 
-		for (const item of numbers) {
-			if (item.ticket_header_serial !== ticket.serial || item.number == null) {
-				continue;
-			}
-
+		for (const item of ticketEntries) {
 			const number = Number(item.number);
-			if (!Number.isFinite(number)) {
-				continue;
-			}
-
 			numbersSold[number] = (numbersSold[number] ?? 0) + (Number(item.amount) || 0);
 			amountNames[number] = item.amount_name ?? null;
 		}
@@ -91,7 +88,13 @@
 			time: ticket.time ?? '',
 			username: ticket.username ?? '',
 			numbersSold,
-			amountNames
+			amountNames,
+			entries: ticketEntries.map((item) => ({
+				number: String(item.number),
+				amount: Number(item.amount) || 0,
+				amount_name: item.amount_name ?? null,
+				is_reventado: item.is_reventado
+			}))
 		};
 		showTicketPreviewModal = true;
 	}
@@ -261,6 +264,7 @@
 <TicketPreviewModal
 	bind:showTicketPreviewModal={showTicketPreviewModal}
 	winnerTicket={selectedTicket}
+	createdTicket={null}
 	showPrintButton={false}
 />
 
