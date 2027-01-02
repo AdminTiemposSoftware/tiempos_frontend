@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { acts } from '@tadashi/svelte-notification'
-    import type { Receipt } from '$lib/printing/types';
     import { auth } from '$lib/stores/auth';
     import { goto } from '$app/navigation';
+    import { getBets, getPrizes } from '$lib/components/ganadores/prizes';
     import GetWinnerModal from '$lib/components/ganadores/GetWinnerModal.svelte';
 
     let { data } = $props();
@@ -10,7 +10,7 @@
     let selectedDate = $state(utcMinus6Date.toISOString().split('T')[0]);
     let showTicketsModal = $state(false);
     let winners = $state<Winner[]>([]);
-    let ticketWinner = $state<Receipt | null>(null);
+    let ticketWinner = $state<any>(null);
     let serial = $state('');
 
     type Winner = {
@@ -101,24 +101,17 @@
                 });
                 return;
             }
-            ticketWinner = Object.values(items.reduce((acc, item) => {
-                if (!acc[item.serial]) {
-                    acc[item.serial] = {
-                        ...item,
-                        items: []
-                    };
-                }
-
-                acc[item.serial].items.push({
+            ticketWinner = {
+                ...items[0],
+                prizes: getPrizes(items),
+                items: getBets(items).map((item: any) => ({
                     number: item.number,
                     amount: Number(item.amount),
                     amount_name: item.amount_name ?? null,
                     is_reventado: item.is_reventado,
                     is_megareventado: item.is_megareventado
-                });
-
-                return acc;
-            }, {} as Record<string, any>))[0] as Receipt;
+                }))
+            };
         } catch (error) {
             console.error('Error fetching ticket:', error);
             acts.add({

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
     import { formatAmount } from '../../printing/printing';
+    import { getPrizeTotal, getPrizesTotal, type BallColor, type Prize } from './prizes';
     import TicketPreviewModal from '../venta/TicketPreviewModal.svelte';
 
     let {
@@ -18,6 +19,8 @@
         is_megareventado: boolean;
         is_reventado: boolean;
         multiplier: number;
+        prizes: Prize[];
+        ball_color: BallColor | null;
         numbersSold: Record<number, number>;
         amountNames: Record<number, string | null>;
         entries: Array<{
@@ -72,17 +75,6 @@
     function handleView(ticket: WinnerTicketRow) {
         selectedTicket = ticket;
         showTicketPreviewModal = true;
-    }
-
-    function getWinningAmount(ticket: WinnerTicketRow): number {
-        if (ticket.winner_number === null) {
-            return 0;
-        }
-        return Number(ticket.numbersSold[ticket.winner_number] ?? 0);
-    }
-
-    function getWinningTotal(ticket: WinnerTicketRow): number {
-        return getWinningAmount(ticket) * Number(ticket.multiplier || 0);
     }
 
     async function focusSelectedRow() {
@@ -172,10 +164,30 @@
                     <td>{ticket.details}</td>
                     <td>{ticket.paid ? 'Sí' : 'No'}</td>
                     <td>{ticket.paid_by ? ticket.paid_by : 'N/A'}</td>
-                    <td>{ticket.winner_number ?? 'N/A'}</td>
-                    <td>{formatAmount(getWinningAmount(ticket))}</td>
-                    <td>x{ticket.multiplier}</td>
-                    <td>{formatAmount(getWinningTotal(ticket))}</td>
+                    <td>
+                        {ticket.winner_number ?? 'N/A'}
+                        {#if ticket.ball_color}
+                            <div>{ticket.ball_color === 'red' ? 'Bola roja' : 'Bola blanca'}</div>
+                        {/if}
+                    </td>
+                    <td>
+                        {#each ticket.prizes as prize (prize.winner_id)}
+                            <div>{formatAmount(prize.amount)}{prize.is_reventado ? ' (Reventado)' : ''}</div>
+                        {/each}
+                    </td>
+                    <td>
+                        {#each ticket.prizes as prize (prize.winner_id)}
+                            <div>x{prize.multiplier}</div>
+                        {/each}
+                    </td>
+                    <td>
+                        {#if ticket.prizes.length > 1}
+                            {#each ticket.prizes as prize (prize.winner_id)}
+                                <div>{prize.is_reventado ? 'Reventado' : 'Normal'}: {formatAmount(getPrizeTotal(prize))}</div>
+                            {/each}
+                        {/if}
+                        <strong>{formatAmount(getPrizesTotal(ticket.prizes))}</strong>
+                    </td>
                 </tr>
             {/each}
             </tbody>

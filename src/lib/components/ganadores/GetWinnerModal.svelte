@@ -17,6 +17,7 @@
 	import { auth } from '../../stores/auth';
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../printing/printing';
+	import { getPrizeTotal, getPrizesTotal, type Prize } from './prizes';
 
 	onMount(() => {
 		if (showModal) {
@@ -25,6 +26,8 @@
 			}, 0);
 		}
 	});
+
+	const prizes = $derived<Prize[]>(ticketWinner?.prizes ?? []);
 
 	function onClose() {
 		showModal = false;
@@ -225,31 +228,26 @@
 									<strong>{ticketWinner?.winner_number}</strong>
 								</div>
 
-								<div class="information-item">
-									<p>Monto</p>
-									<strong>
-										{formatAmount(
-											ticketWinner?.items.find(
-												(item) => item.number === ticketWinner?.winner_number
-											)?.amount || 0
-										)}
-									</strong>
-								</div>
+								{#if ticketWinner?.ball_color}
+									<div class="information-item">
+										<p>Color de bolita</p>
+										<strong class="ball">
+											<span class="ball-dot" class:red={ticketWinner.ball_color === 'red'} aria-hidden="true"></span>
+											{ticketWinner.ball_color === 'red' ? 'Roja (reventado)' : 'Blanca'}
+										</strong>
+									</div>
+								{/if}
 
-								<div class="information-item">
-									<p>Multiplicador</p>
-									<strong>x{ticketWinner?.multiplier}</strong>
-								</div>
+								{#each prizes as prize (prize.winner_id)}
+									<div class="information-item">
+										<p>{prize.is_reventado ? 'Reventado' : 'Normal'} ({formatAmount(prize.amount)} x{prize.multiplier})</p>
+										<strong>{formatAmount(getPrizeTotal(prize))}</strong>
+									</div>
+								{/each}
 
 								<div class="information-item total">
 									<p>Total a pagar</p>
-									<strong>
-										{formatAmount(
-											(ticketWinner?.items.find(
-												(item) => item.number === ticketWinner?.winner_number
-											)?.amount || 0) * ticketWinner?.multiplier
-										)}
-									</strong>
+									<strong>{formatAmount(getPrizesTotal(prizes))}</strong>
 								</div>
 							</div>
 							<button
@@ -375,5 +373,24 @@
 		align-items: center;
 		padding: 0.75rem 1rem;
 		border: 1px solid var(--color-border);
+	}
+
+	.ball {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.ball-dot {
+		width: 1rem;
+		height: 1rem;
+		border-radius: 50%;
+		border: 1px solid #64748b;
+		background: white;
+	}
+
+	.ball-dot.red {
+		background: #dc2626;
+		border-color: #b91c1c;
 	}
 </style>
