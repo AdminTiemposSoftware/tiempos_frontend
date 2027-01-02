@@ -7,6 +7,7 @@
     import SelectModal from '$lib/components/SelectModal.svelte';
     import WinnerTicketList from '../../../lib/components/ganadores/WinnerTicketList.svelte';
     import { formatAmount } from '$lib/printing/printing';
+    import { getBets, getPrizes, getPrizesTotal, type BallColor, type Prize } from '$lib/components/ganadores/prizes';
 
     let { data } = $props();
     let winnerTickets: WinnerTicketRow[] = $state([]);
@@ -28,8 +29,7 @@
     let editingWinner = $state<Record<number, number | null>>({});
     let assignedWinner = $state<Record<number, boolean>>({});
     // Red selects the Reventado outcome; the bonus winner records that outcome.
-    type BallColor = 'white' | 'red';
-    let winnerBallColors = $state<Record<number, BallColor | null>>({});
+    let winnerBallColors = $state<Record<number, BallColor>>({});
     let editingMultiplierMode = $state<Record<number, boolean>>({});
     let originalMultiplier = $state<Record<number, number>>({});
     let editingMultiplier = $state<Record<number, number>>({});
@@ -54,6 +54,13 @@
         winner_number: number | null;
     };
 
+    type TicketEntry = {
+        number: number;
+        amount: number;
+        amount_name: string | null;
+        is_reventado: boolean;
+    };
+
     type WinnerTicketRow = {
         date: string;
         details: string;
@@ -67,6 +74,9 @@
         is_megareventado: boolean;
         is_reventado: boolean;
         multiplier: number;
+        prizes: Prize[];
+        entries: TicketEntry[];
+        ball_color: BallColor | null;
         numbersSold: Record<number, number>;
         amountNames: Record<number, string | null>;
         numberFlags: Record<number, {
@@ -129,14 +139,13 @@
             acc[item.position_id] = item.winner_number;
             return acc;
         }, {});
-        winnerBallColors = items.reduce((acc: Record<number, BallColor | null>, item: any) => {
-            const bonus = items.find((candidate: any) =>
+        winnerBallColors = items.reduce((acc: Record<number, BallColor>, item: any) => {
+            const isRed = item.winner_number !== null && items.some((candidate: any) =>
                 candidate.schedule_id === item.schedule_id &&
                 candidate.date === item.date && candidate.position_number === 2 &&
-                candidate.winner_number !== null
+                candidate.winner_number === item.winner_number
             );
-            acc[item.position_id] = bonus ? 'red' :
-                item.position_number === 1 && item.winner_number !== null ? 'white' : null;
+            acc[item.position_id] = isRed ? 'red' : 'white';
             return acc;
         }, {});
         assignedWinner = items.reduce((acc: Record<number, boolean>, item: any) => {
@@ -162,7 +171,6 @@
 
     async function requestAssignWinner(winnerToAssign: Winner) {
         if (winnerToAssign.position_number !== 1) return;
-        if (!hasBallSelection(winnerToAssign)) return;
         const numberToAssign = editingWinner[winnerToAssign.position_id];
         if (numberToAssign === undefined || numberToAssign === null) {
             acts.add({
@@ -223,7 +231,6 @@
 
     function confirmAssignWinner(winner: Winner) {
         if (winner.position_number !== 1) return;
-        if (!hasBallSelection(winner)) return;
         const numberToAssign = editingWinner[winner.position_id];
 
         if (
@@ -245,8 +252,8 @@
         showAssignWinnerModal = true;
     }
 
-    function hasBallSelection(winner: Winner): boolean {
-        return !winner.draw_is_reventado || Boolean(winnerBallColors[winner.position_id]);
+    function toggleBallColor(positionId: number) {
+        winnerBallColors[positionId] = winnerBallColors[positionId] === 'red' ? 'white' : 'red';
     }
 
     function confirmDeleteWinner(winner: Winner) {
@@ -386,22 +393,11 @@
         }, {});
     }
 
-    function getWinningAmount(ticket: WinnerTicketRow): number {
-        if (ticket.winner_number === null) {
-            return 0;
-        }
-        return Number(ticket.numbersSold[ticket.winner_number] ?? 0);
-    }
-
-    function getWinningTotal(ticket: WinnerTicketRow): number {
-        return getWinningAmount(ticket) * Number(ticket.multiplier || 0);
-    }
-
     function updateWinnerStatistics() {
-        totalWon = winnerTickets.reduce((total, ticket) => total + getWinningTotal(ticket), 0);
+        totalWon = winnerTickets.reduce((total, ticket) => total + getPrizesTotal(ticket.prizes), 0);
         totalPaid = winnerTickets
             .filter((ticket) => ticket.paid)
-            .reduce((total, ticket) => total + getWinningTotal(ticket), 0);
+            .reduce((total, ticket) => total + getPrizesTotal(ticket.prizes), 0);
         totalPending = totalWon - totalPaid;
     }
 
@@ -442,8 +438,13 @@
 
             const payload = await response.json();
             const items = Array.isArray(payload?.items) ? payload.items : [];
-            const groupedTickets = new Map<string, WinnerTicketRow>();
+            const rowsBySerial = new Map<string, any[]>();
             for (const item of items) {
+                const serial = String(item.serial ?? '');
+                rowsBySerial.set(serial, [...(rowsBySerial.get(serial) ?? []), item]);
+            }
+            const groupedTickets = new Map<string, WinnerTicketRow>();
+            for (const item of [...rowsBySerial.values()].flatMap((rows) => getBets(rows))) {
                 const serial = String(item.serial ?? '');
                 const number = item.number === undefined || item.number === null
                     ? null
@@ -463,6 +464,9 @@
                         is_megareventado: false,
                         is_reventado: false,
                         multiplier: Number(item.position_multiplier ?? 0),
+                        prizes: getPrizes(rowsBySerial.get(serial) ?? []),
+                        entries: [],
+                        ball_color: item.ball_color ?? null,
                         numbersSold: initialNumbersSold,
                         amountNames: {},
                         numberFlags: {},
@@ -488,6 +492,12 @@
                         is_reventado: Boolean(item.is_reventado),
                         is_megareventado: Boolean(item.is_megareventado)
                     };
+                    ticket.entries.push({
+                        number,
+                        amount,
+                        amount_name: item.amount_name ?? null,
+                        is_reventado: Boolean(item.is_reventado)
+                    });
                     ticket.total += amount;
                 }
             }
@@ -543,7 +553,9 @@
 
             assignedWinner[winnerToDelete.position_id] = false;
             editingWinner[winnerToDelete.position_id] = null;
-            winnerBallColors[winnerToDelete.position_id] = null;
+            winnerBallColors[winnerToDelete.position_id] = 'white';
+            await invalidateAll();
+            await fetchWinnerTickets();
         } catch (error) {
             acts.add({
                 message: 'Error al eliminar el ganador.',
@@ -649,27 +661,18 @@
                             />
                             {#if winner.draw_is_reventado}
                                 {#if !assignedWinner[winner.position_id]}
-                                    <div class="ball-selector" role="group" aria-label={`Color de bola de ${winner.draw_schedule_name}`}>
-                                        {#each ['white', 'red'] as color}
-                                            <button
-                                                type="button"
-                                                class="ball-option"
-                                                aria-label={color === 'white' ? 'Bola blanca: normal' : 'Bola roja: Reventado'}
-                                                class:chosen={winnerBallColors[winner.position_id] === color}
-                                                aria-pressed={winnerBallColors[winner.position_id] === color}
-                                                onclick={() => winnerBallColors[winner.position_id] = color as BallColor}
-                                            >
-                                                <span class="ball-dot" class:red={color === 'red'} aria-hidden="true"></span>
-                                            </button>
-                                        {/each}
-                                    </div>
+                                    <button
+                                        type="button"
+                                        class="ball-option"
+                                        aria-label={`Color de bola de ${winner.draw_schedule_name}: ${winnerBallColors[winner.position_id] === 'red' ? 'roja (reventado)' : 'blanca (normal)'}. Presione para cambiar`}
+                                        title={winnerBallColors[winner.position_id] === 'red' ? 'Bola roja: reventado' : 'Bola blanca: normal'}
+                                        onclick={() => toggleBallColor(winner.position_id)}
+                                    >
+                                        <span class="ball-dot" class:red={winnerBallColors[winner.position_id] === 'red'} aria-hidden="true"></span>
+                                    </button>
                                 {:else}
-                                    <span class="ball-result" role="img" aria-label={winnerBallColors[winner.position_id] === 'red' ? 'Bola roja: Reventado' : winnerBallColors[winner.position_id] === 'white' ? 'Bola blanca: normal' : 'Color sin registrar'}>
-                                        {#if winnerBallColors[winner.position_id]}
-                                            <span class="ball-dot" class:red={winnerBallColors[winner.position_id] === 'red'} aria-hidden="true"></span>
-                                        {:else}
-                                            Color sin registrar
-                                        {/if}
+                                    <span class="ball-result" role="img" aria-label={winnerBallColors[winner.position_id] === 'red' ? 'Bola roja: reventado' : 'Bola blanca: normal'}>
+                                        <span class="ball-dot" class:red={winnerBallColors[winner.position_id] === 'red'} aria-hidden="true"></span>
                                     </span>
                                 {/if}
                             {/if}
@@ -677,7 +680,7 @@
                                 <button
                                     aria-label="Asignar ganador"
                                     onclick={() => confirmAssignWinner(winner)}
-                                    disabled={editingWinner[winner.position_id] === undefined || editingWinner[winner.position_id] === null || !hasBallSelection(winner)}
+                                    disabled={editingWinner[winner.position_id] === undefined || editingWinner[winner.position_id] === null}
                                 >
                                     ✓
                                 </button>
@@ -852,7 +855,7 @@
         align-items: center;
     }
 
-    .ball-selector, .ball-result {
+    .ball-result {
         display: flex;
         align-items: center;
         gap: 0.5rem;
@@ -875,7 +878,6 @@
     }
 
     .ball-option:hover { background: #f1f5f9; }
-    .ball-option.chosen { border-color: #334155; background: #e2e8f0; }
     .ball-option:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
     .ball-dot {
         display: inline-block;
