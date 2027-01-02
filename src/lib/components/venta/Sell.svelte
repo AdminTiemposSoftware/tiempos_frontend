@@ -2,12 +2,16 @@
     import { onMount } from 'svelte';
     import { acts } from '@tadashi/svelte-notification';
     import { auth } from '../../stores/auth';
-    import { sellingMatrix, total, prohibitedNumbers } from '../../stores/UpdateSellMatrix';
+    import {
+        reventadoSellingMatrix,
+        sellingMatrix,
+        total,
+        prohibitedNumbers
+    } from '../../stores/UpdateSellMatrix';
     import { formatAmount } from '../../printing/printing';
     import ConfirmModalWithInput from '../ConfirmModalWithInput.svelte';
     import JalarTicketModal from './JalarTicketModal.svelte';
     import QrModal from './QrModal.svelte';
-    import Reventado from './Reventado.svelte';
     import SaleActions from './SaleActions.svelte';
     import SaleForm from './SaleForm.svelte';
     import TicketActions from './TicketActions.svelte';
@@ -45,10 +49,13 @@
         getSoldEntriesForTicket,
         selectedBet,
         selectedDate,
+        showingReventadoMatrix = $bindable(false),
         isPrintConfirmationOpen = $bindable(false),
         amountNameItems = []
     } = $props();
 
+    let previousSelectedScheduleId: number | null = null;
+    let hasObservedSelectedSchedule = false;
     let sold = $state<Record<string, number>>({});
     let unnamedSoldEntries = $state<TicketDetail[]>([]);
     let namedSoldEntries = $state<TicketDetail[]>([]);
@@ -64,7 +71,6 @@
     let priceInput = $state<HTMLInputElement>();
     let numberInput = $state<HTMLInputElement>();
     let randomCountInput = $state<HTMLInputElement>();
-
     let showTicketsModal = $state(false);
     let showJalarModal = $state(false);
     let showQrModal = $state(false);
@@ -112,6 +118,38 @@
     });
 
     onMount(() => priceInput?.focus());
+
+    $effect(() => {
+        const currentScheduleId = selectedBet?.schedule_id ?? null;
+        if (!hasObservedSelectedSchedule) {
+            previousSelectedScheduleId = currentScheduleId;
+            hasObservedSelectedSchedule = true;
+            return;
+        }
+        if (currentScheduleId === previousSelectedScheduleId) return;
+
+        previousSelectedScheduleId = currentScheduleId;
+        if (!selectedBet || selectedBet.draw_is_reventado) return;
+
+        const hasPendingTicket = unnamedSoldEntries.length > 0
+            || namedSoldEntries.length > 0
+            || Boolean(
+                priceValue
+                || numberValue
+                || reventadoAmountValue
+                || showReventadoAmount
+                || selectedAmountName
+                || isMegareventado
+            );
+        if (!hasPendingTicket) return;
+
+        cleanSell();
+        acts.add({
+            message: 'Tiquete limpiado: sorteo sin reventado.',
+            mode: 'warning',
+            lifetime: 3
+        });
+    });
 
     function updateSalesData(numbers: string[], price: number, amountName: string | null = null) {
         if (!Number.isFinite(price) || price <= 0 || numbers.length === 0) return;
@@ -339,6 +377,12 @@
             });
 
             if (!response.ok) {
+                const errorBody = await response.text();
+                console.error('No se pudo crear el tiquete.', {
+                    status: response.status,
+                    statusText: response.statusText,
+                    response: errorBody || '(respuesta vacía)'
+                });
                 acts.add({ message: 'Hubo un error al crear el tiquete.', mode: 'error', lifetime: 3 });
                 return;
             }
@@ -350,10 +394,13 @@
 
             if (selectedDate === today) {
                 sellingMatrix.update((matrix) => {
-                    for (const [number, amount] of Object.entries(soldSnapshot)) {
-                        matrix[number] = (matrix[number] || 0) + amount;
+                    for (const entry of ticketEntriesSnapshot.filter((item) => !item.is_reventado)) {
+                        matrix[entry.number] = (matrix[entry.number] || 0) + entry.amount;
                     }
-                    for (const entry of namedSoldEntriesSnapshot) {
+                    return matrix;
+                });
+                reventadoSellingMatrix.update((matrix) => {
+                    for (const entry of ticketEntriesSnapshot.filter((item) => item.is_reventado)) {
                         matrix[entry.number] = (matrix[entry.number] || 0) + entry.amount;
                     }
                     return matrix;
@@ -370,7 +417,7 @@
             cleanSell();
             showTicketPreviewModal = true;
         } catch (error) {
-            console.error(error);
+            console.error('Error inesperado al crear el tiquete.', error);
             acts.add({ message: 'Hubo un error al crear el tiquete.', mode: 'error', lifetime: 3 });
         } finally {
             isSubmitting = false;
@@ -386,6 +433,7 @@
         numberValue = '';
         reventadoAmountValue = '';
         showReventadoAmount = false;
+        showingReventadoMatrix = false;
         selectedAmountName = null;
         isMegareventado = false;
         selectedRowIndex = 0;
@@ -564,9 +612,9 @@
     bind:showTicketModal={showTicketsModal}
     bind:tickets
     bind:numbersSold={sold}
-    getSoldNumbersForTicket
-    getSoldAmountNamesForTicket
-    getSoldEntriesForTicket
+    {getSoldNumbersForTicket}
+    {getSoldAmountNamesForTicket}
+    {getSoldEntriesForTicket}
     loadSoldEntries={loadTicketEntries}
 />
 
@@ -587,6 +635,7 @@
         bind:numberValue
         bind:reventadoAmountValue
         bind:showReventadoAmount
+        bind:showingReventadoMatrix
         bind:priceInput
         bind:numberInput
         showReventado={Boolean(selectedBet?.draw_is_reventado)}
@@ -594,15 +643,6 @@
         {amountNameItems}
         {updateSalesData}
     />
-
-    {#if selectedBet?.draw_is_megareventado}
-        <Reventado
-            bind:number={numberValue}
-            bind:price={priceValue}
-            bind:megareventado={isMegareventado}
-            showMegareventado={Boolean(selectedBet?.draw_is_megareventado)}
-        />
-    {/if}
 
     <SaleActions
         {sold}

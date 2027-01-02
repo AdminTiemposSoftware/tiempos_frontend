@@ -9,6 +9,7 @@
         numberValue = $bindable(''),
         reventadoAmountValue = $bindable(''),
         showReventadoAmount = $bindable(false),
+        showingReventadoMatrix = $bindable(false),
         priceInput = $bindable<HTMLInputElement | undefined>(),
         numberInput = $bindable<HTMLInputElement | undefined>(),
         reventadoAmountInput = $bindable<HTMLInputElement | undefined>(),
@@ -177,6 +178,7 @@
             }
             showReventadoAmount = !showReventadoAmount;
             if (showReventadoAmount) {
+                showingReventadoMatrix = true;
                 if (priceValue.trim()) {
                     await tick();
                     reventadoAmountInput?.focus();
@@ -207,6 +209,11 @@
         }
 
         if (event.key === 'Enter') {
+            if (target instanceof HTMLInputElement && target.name === 'sorteo') {
+                event.preventDefault();
+                priceInput?.focus();
+                return;
+            }
             if (
                 isSaleInput &&
                 !priceValue.trim() &&
